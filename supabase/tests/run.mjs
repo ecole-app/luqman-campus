@@ -11,6 +11,10 @@ await db.exec(`
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   create role anon nologin; create role authenticated nologin;
   grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
+  -- Comme sur Supabase : droits par défaut accordés à anon et authenticated sur tout nouvel objet du schéma public.
+  alter default privileges in schema public grant all on tables to anon, authenticated;
+  alter default privileges in schema public grant all on sequences to anon, authenticated;
+  alter default privileges in schema public grant all on functions to anon, authenticated;
 `);
 await db.exec(readFileSync(new URL('../migrations/0001_fondations.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0002_donnees_etablissement.sql', import.meta.url), 'utf8'));
@@ -32,6 +36,7 @@ await db.exec(readFileSync(new URL('../migrations/0017_edt_complements.sql', imp
 await db.exec(readFileSync(new URL('../migrations/0018_espace_pedagogique.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0019_semaines_ab_vacances.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0020_pedagogie_complements.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0021_audit_securite.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -1120,6 +1125,54 @@ await test('visibilité : le réglage « tout le personnel » ouvre la lecture, 
   return ouvert.res.rows.length > 0 && gen.res.rows.length > 0 && eleve.res.rows.length === 0 && ferme.res.rows.length === 0; });
 await test('visibilité : un professeur ne peut pas changer le réglage', async () => {
   const r = await as('prof', `update parametres set valeur='true' where cle='notes_visibles_tout_personnel' returning cle`); return !r.ok || r.res.rows.length === 0; });
+
+// ---------- Audit de sécurité (29-11-2026) : contrôles d'ensemble, à garder au vert à chaque nouvelle migration ----------
+await test('audit : toutes les tables ont la RLS et au moins une règle ; toutes les fonctions SECURITY DEFINER fixent search_path', async () => {
+  const a = (await db.query(`select relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and relkind='r' and (not relrowsecurity or not exists (select 1 from pg_policy p where p.polrelid=c.oid))`)).rows;
+  const b = (await db.query(`select proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and prosecdef and not exists (select 1 from unnest(coalesce(proconfig,'{}')) c where c like 'search_path=%')`)).rows;
+  return a.length === 0 && b.length === 0 || JSON.stringify({ tables: a, fonctions: b }); });
+const FONCTIONS_ANON = ['a_un_role', 'est_admin', 'est_personnel', 'cycle_du_niveau', 'discipline_devinee', 'libelle_absence_prevue', 'infirmerie_heures'];
+await test('audit : un visiteur non connecté n’a aucun droit sur les tables, et seulement des fonctions sans données', async () => {
+  const t = (await db.query(`select relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and relkind in ('r','v','m','S')
+     and (has_table_privilege('anon', c.oid, 'select') or has_table_privilege('anon', c.oid, 'insert') or has_table_privilege('anon', c.oid, 'update') or has_table_privilege('anon', c.oid, 'delete'))`)).rows.map(r => r.relname);
+  const f = (await db.query(`select proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prorettype <> 'trigger'::regtype and has_function_privilege('anon', p.oid, 'execute')`)).rows.map(r => r.proname);
+  const trop = f.filter(x => !FONCTIONS_ANON.includes(x));
+  return t.length === 0 && trop.length === 0 || JSON.stringify({ tables: t, fonctions: trop }); });
+await test('audit : une table ou une fonction créée plus tard n’est ouverte ni aux visiteurs ni aux comptes connectés par défaut', async () => {
+  await db.exec(`create table public.audit_tmp (id int); create function public.audit_tmp_f() returns int language sql as 'select 1'`);
+  const r = (await db.query(`select has_table_privilege('anon', 'public.audit_tmp', 'select') a, has_table_privilege('authenticated', 'public.audit_tmp', 'select') b,
+     has_function_privilege('anon', 'public.audit_tmp_f()', 'execute') c, has_function_privilege('authenticated', 'public.audit_tmp_f()', 'execute') d`)).rows[0];
+  await db.exec(`drop table public.audit_tmp; drop function public.audit_tmp_f()`);
+  return !r.a && !r.c && !r.d || JSON.stringify(r); });
+await test('audit : un élève connecté ne lit que ses propres lignes (profil, rôle, fiche élève, présences, cahier, suivi, fichiers pour les élèves)', async () => {
+  const autorisees = ['profils', 'user_roles', 'eleves', 'presences', 'cahier_textes', 'suivi_cahier', 'fiches_fichiers'];
+  const tables = (await db.query(`select relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and relkind='r' order by 1`)).rows.map(r => r.relname);
+  const fuites = [];
+  for (const t of tables) { const r = await as('eleve', `select * from public.${t}`); if (r.ok && r.res.rows.length && !autorisees.includes(t)) fuites.push(`${t}:${r.res.rows.length}`); }
+  const pr = await as('eleve', 'select id from profils'), el = await as('eleve', 'select id from eleves'), ps = await as('eleve', 'select distinct eleve_id from presences'), sv = await as('eleve', 'select distinct eleve_id from suivi_cahier');
+  const propres = pr.res.rows.every(x => x.id === U.eleve) && el.res.rows.every(x => x.id === sarah) && ps.res.rows.every(x => x.eleve_id === sarah) && sv.res.rows.every(x => x.eleve_id === sarah);
+  return fuites.length === 0 && propres || JSON.stringify({ fuites, propres }); });
+await test('audit : un élève connecté n’obtient rien des fonctions réservées au personnel', async () => {
+  const d = new Date().toISOString().slice(0, 10), C = coursPasse[0];
+  const appels = [`donnees_bulletins('${cl5}', '${T1}')`, `select * from moyennes_matieres('${cl5}', null)`, `select * from moyennes_generales('${cl5}', null)`, `select * from bilan_competences('${cl5}', null)`,
+    `select * from stats_absenteisme('2026-09-01', '2027-07-01')`, `select * from eleves_a_surveiller()`, `select * from appels_manquants()`, `suivi_appreciations('${cl5}', '${T1}')`, `select * from liste_professeurs()`,
+    `edt_donnees(null)`, `devoirs_semaine('${d}', '${d}')`, `donnees_pedagogie('${ensEps}')`, `suivi_cahier_cours('${C}')`, `donnees_bilan_cycle('${cl5}')`, `copier_fiche('${ficheId}')`,
+    `select * from alertes_programmes()`, `veille_programmes()`, `ouvrir_conseil('${cl5}', '${T1}')`, `ouvrir_appel('${C}')`, `suivi_toutes_classes('${T1}')`, `cahier_eleve('${adam}', '2026-01-01', '2027-12-31')`,
+    `select * from edt_occupation(gen_random_uuid())`, `conflit_cours('${C}')`, `select * from historique_appreciations('${sarah}', '${ensEps}', '${T1}')`];
+  const ouverts = [];
+  for (const a of appels) { const r = await as('eleve', a.startsWith('select') ? a : `select ${a} x`);
+    if (r.ok && r.res.rows.length && r.res.rows.some(x => Object.values(x).some(v => v !== null && !(Array.isArray(v) && !v.length) && JSON.stringify(v) !== '[]'))) ouverts.push(a.slice(0, 50)); }
+  return ouverts.length === 0 || JSON.stringify(ouverts); });
+await test('audit : un compte désactivé ne voit plus les notes de ses classes et n’anime plus le conseil', async () => {
+  const avant = await as('prof', 'select count(*)::int n from notes');
+  await db.exec(`update profils set actif=false where id in ('${U.prof}', '${U.prof2}')`);
+  const notes = await as('prof', 'select count(*)::int n from notes'), moy = await as('prof', `select * from moyennes_matieres('${cl5}', null)`), cons = await as('prof2', `select ouvrir_conseil('${cl5}', '${T1}')`);
+  const bull = await as('prof2', `select donnees_bulletins('${cl5}', '${T1}')`);
+  await db.exec(`update profils set actif=true where id in ('${U.prof}', '${U.prof2}')`);
+  return avant.res.rows[0].n > 0 && notes.res.rows[0].n === 0 && moy.res.rows.length === 0 && !cons.ok && !bull.ok || JSON.stringify({ avant: avant.res.rows[0].n, notes: notes.res.rows[0].n, moy: moy.res.rows.length, cons: cons.ok, bull: bull.ok }); });
+await test('audit : le cahier de textes refuse un document qui n’est pas un lien web', async () => {
+  const r = await as('prof', `select ecrire_cahier('${coursPasse[0]}', 'x', null, null, null, '[{"titre":"piège","url":"javascript:alert(1)"}]'::jsonb)`);
+  return !r.ok && /lien web/.test(r.err); });
 
 await db.exec(lire('acces_libre.sql'));
 await test('accès libre : un visiteur voit les élèves et peut lancer le contrôle d’import', async () => {

@@ -191,3 +191,11 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - **Contrôle annuel des programmes** (`verifications_programmes`, `veille_programmes`) : rappel à la direction chaque année à partir du 1er juin ; procédure dans `docs/PROGRAMMES-OFFICIELS.md`.
 - Migration `0020_pedagogie_complements.sql`. Cache `lc-app-v20`, `pedagogie.js?v=2`. Points 34 à 36 pour le directeur ; point 30 complété.
 - **Pour installer** : appliquer `0020`, relancer `acces_libre.sql` en entier.
+
+## 2026-11-29 — Audit interne de sécurité et de fonctionnement
+- Rapport : `docs/AUDIT-2026-11.md` (audit interne, pas un audit externe ; relecture indépendante par un agent séparé).
+- Corrigé par la migration `0021_audit_securite.sql` : droits par défaut de Supabase (tables et futures fonctions ouvertes à anon), `copier_fiche` réservée au personnel, comptes désactivés sans accès aux notes ni au conseil (`voit_notes_ens`, `voit_toute_la_classe`, `peut_animer_conseil`), `edt_occupation` / `conflit_cours` / `discipline_enseignement` / `rentree_de_classe` plus appelables directement, liens web uniquement dans le cahier de textes. Appli : aucun lien autre que http(s) rendu cliquable.
+- Tests : `run.mjs` simule désormais les droits par défaut de Supabase ; 7 tests « audit » (RLS partout, rien pour anon, rien par défaut pour les futurs objets, élève limité à ses lignes sur toutes les tables, 24 fonctions fermées aux élèves, compte désactivé, liens) ; contre-épreuve faite. Écrans : test d'injection de code sur tous les écrans. `test:db` 243/243, `test:edt` 17/17.
+- Cache `lc-app-v21`, `pedagogie.js?v=3`, `notes.js?v=7`. Points 37 à 40 pour le directeur ; `docs/ETAPE-0B.md` complété.
+- **Pour installer** : appliquer `0021`, puis relancer `acces_libre.sql` en entier (0021 retire à anon tous les droits sur les tables).
+

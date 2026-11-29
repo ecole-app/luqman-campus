@@ -47,7 +47,8 @@
   const erreur = e => estReseau(e) ? 'Pas de connexion : l’espace pédagogique a besoin du réseau.' : (e.message || String(e));
   const lignesDocs = docs => (docs || []).map(d => `${d.titre || ''} | ${d.url}`).join('\n');
   const lireDocs = t => String(t || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.lastIndexOf('|'); return i >= 0 ? { titre: l.slice(0, i).trim(), url: l.slice(i + 1).trim() } : { titre: '', url: l }; });
-  const lienDocs = docs => (docs || []).map(d => `<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.titre || d.url)}</a>`).join(' · ');
+  const lienSur = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '';   // jamais de lien « javascript: » ou autre schéma
+  const lienDocs = docs => (docs || []).map(d => lienSur(d.url) ? `<a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.titre || d.url)}</a>` : esc(d.titre || d.url)).join(' · ');
   const TYPES_FICHIERS = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', odt: 'application/vnd.oasis.opendocument.text',
     ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation' };
@@ -125,7 +126,7 @@
     const d = D(), p = d.programme, nx = d.prochain;
     if (!d.discipline) return `<div class="pg-prog alerte">Cette matière n’est pas encore reliée à un programme officiel : la direction peut le faire dans « Programmes officiels ».</div>`;
     if (!p) return `<div class="pg-prog alerte">Aucun programme officiel trouvé pour ${esc(d.enseignement.niveau)} (${esc(DISC[d.discipline] || d.discipline)}) : signale-le à la direction.</div>`;
-    return `<div class="pg-prog">📘 <strong>Programme en vigueur</strong> (rentrée ${d.rentree}, ${esc(d.enseignement.niveau)}) : ${refProg(p)}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">texte officiel ↗</a>` : ''}
+    return `<div class="pg-prog">📘 <strong>Programme en vigueur</strong> (rentrée ${d.rentree}, ${esc(d.enseignement.niveau)}) : ${refProg(p)}${lienSur(p.url) ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">texte officiel ↗</a>` : ''}
       ${p.note ? `<br><span class="petit">${esc(p.note)}</span>` : ''}${p.verifie_le ? `<br><span class="petit doux">Référence vérifiée sur éduscol / le BO le ${jour(p.verifie_le)}.</span>` : ''}
       ${nx ? `<br><strong>⚠ À la rentrée ${nx.rentree_debut} :</strong> ${refProg(nx)} — prévoir l’adaptation de la progression.` : ''}</div>`;
   }
@@ -245,7 +246,7 @@
       ${niveaux.map(n => `<h4 style="margin:10px 0 4px">${n}</h4><div class="tablewrap"><table><thead><tr><th>Discipline</th><th>Texte</th><th>S’applique</th><th></th></tr></thead><tbody>
         ${l.filter(p => p.niveau === n).map(p => `<tr style="${p.actif ? '' : 'opacity:.5'}"><td>${esc(DISC[p.discipline] || p.discipline)}</td><td>${esc(p.reference)}${p.officiel ? '' : ' <span class="pg-tag att">non officiel</span>'}${p.note ? `<br><span class="petit doux">${esc(p.note)}</span>` : ''}</td>
           <td class="petit">${p.rentree_fin ? `rentrées ${p.rentree_debut} à ${p.rentree_fin}` : `depuis la rentrée ${p.rentree_debut}`}</td>
-          <td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">source ↗</a>` : ''}${estAdm() ? ` <button class="b danger" data-pactif="${p.id}">${p.actif ? 'Désactiver' : 'Réactiver'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('')}
+          <td>${lienSur(p.url) ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">source ↗</a>` : ''}${estAdm() ? ` <button class="b danger" data-pactif="${p.id}">${p.actif ? 'Désactiver' : 'Réactiver'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('')}
       ${estAdm() ? `<div class="pg-form"><h3>Ajouter un repère interne (non officiel)</h3><div class="barre">
         <select id="pr-disc">${Object.entries(DISC).map(([k, v]) => opt(k, v)).join('')}</select><select id="pr-niv">${niveaux.map(n => opt(n, n)).join('')}</select>
         <input id="pr-ref" placeholder="Référence (ex. progression commune du collège)"><input type="number" id="pr-deb" style="width:90px" value="${new Date().getFullYear()}" title="Rentrée de début"></div>

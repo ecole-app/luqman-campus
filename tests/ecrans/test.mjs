@@ -735,6 +735,16 @@ ok('écran projeté : lien inconnu → message clair', await proj.evaluate(() =>
 ok('écran projeté : aucune erreur JavaScript', errProj.length === 0, errProj.join(' | '));
 await proj.close();
 
+// --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
+await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';
+  const CH = ['nom', 'prenom', 'titre', 'texte', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison'];
+  Object.values(__DB).forEach(t => Array.isArray(t) && t.forEach(r => { if (r && typeof r === 'object') CH.forEach(k => { if (typeof r[k] === 'string') r[k] += P; }); }));
+  __DB.fiches.forEach(f => (f.documents = [{ titre: 'Doc' + P, url: 'javascript:window.__xss++' }]));
+  __LC.N.pret = false; });
+for (const k of onglets) { await onglet(k); await w(400);
+  const subs = await page.$$eval('#vue .sousnav button', b => b.length);
+  for (let i = 0; i < subs; i++) { await page.evaluate(i => { const b = document.querySelectorAll('#vue .sousnav button')[i]; if (b) b.click(); }, i); await w(350); } }
+ok('audit XSS : du code injecté dans les noms, titres, motifs, remarques, fiches… ne s’exécute sur aucun écran', await page.evaluate(() => window.__xss === 0 && ![...document.querySelectorAll('a[href]')].some(a => /^javascript:/i.test(a.getAttribute('href')))), await page.evaluate(() => 'exécutions : ' + window.__xss));
 for (const k of ['eleves', 'classes', 'matieres', 'import', 'export', 'fiche']) { await onglet(k); }
 ok('aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
 await onglet('appel'); await page.screenshot({ path: CAP('5-accueil.png') });
