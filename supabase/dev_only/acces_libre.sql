@@ -99,6 +99,8 @@ grant select, insert, update, delete on public.photos_eleves to anon;
 grant select, insert, update, delete on public.salles, public.creneaux, public.edt_regles, public.edt_versions, public.edt_seances to anon;
 grant execute on function public.edt_donnees(uuid), public.controler_edt(uuid), public.enregistrer_edt(uuid, text, jsonb, jsonb),
   public.modifier_seance(uuid, uuid, uuid, boolean, boolean), public.publier_edt(uuid, date, date) to anon;
+grant execute on function public.edt_semaine_de(date), public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
+  public.reporter_cours(uuid, timestamptz, text), public.echanger_cours(uuid, uuid, text) to anon;
 
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

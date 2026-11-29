@@ -496,10 +496,47 @@ await page.$eval('#p-du', i => { i.value = '2027-01-04'; i.dispatchEvent(new Eve
 await clic('#p-publier'); ok('publier : demande de confirmation', /Clique à nouveau pour confirmer/.test(await texte()));
 await clic('#p-publier'); await w(600);
 ok('publier : cours créés pour la semaine, version publiée', await page.evaluate(() => { const n = __DB.cours.filter(c => c.edt_version_id).length; return n > 0 && __DB.edt_versions[0].statut === 'publie' && new RegExp(n + ' cours créés').test(document.querySelector('#vue').innerText); }), await texte());
-await page.evaluate(() => { __DB.__droits = { admin: false, classes_pp: [], enseignements: [] }; __LC.N.pret = false; __LC.E.sub = 'grille'; });
-await onglet('appel'); await onglet('edt'); await w(600);
-ok('rôle prof : emploi du temps en lecture (grille seulement, pas de génération ni de déplacement)', await page.evaluate(() => !document.querySelector('[data-esub="generer"]') && document.querySelectorAll('.edt-s').length > 0 && (document.querySelector('[data-seance]') && (document.querySelector('[data-seance]').click(), !document.querySelector('#e-verrou')))));
-await page.evaluate(() => { __DB.__droits = null; __LC.N.pret = false; __DB.cours.splice(0, __DB.cours.length, ...__DB.cours.filter(c => !c.edt_version_id)); });
+// Semaines A/B dans la grille et échange de deux séances
+await page.evaluate(() => { __DB.edt_versions[0].statut = 'brouillon'; const cl = __DB.classes[0].id, en = __DB.enseignements.filter(e => e.classe_id === cl), cr = __DB.creneaux.find(c => c.jour === 2 && c.debut === '15:35');
+  __DB.edt_seances.filter(x => en.some(e => e.id === x.enseignement_id) && x.creneau_id === cr.id).forEach(x => { x.creneau_id = __DB.creneaux.find(c => c.jour === 5 && c.debut === '15:35').id; });
+  const v = __DB.edt_versions[0].id; __DB.edt_seances.push({ id: 'sA', version_id: v, enseignement_id: en[0].id, creneau_id: cr.id, salle_id: null, duree: 1, verrouillee: false, semaine: 'A' }, { id: 'sB', version_id: v, enseignement_id: en[1].id, creneau_id: cr.id, salle_id: null, duree: 1, verrouillee: false, semaine: 'B' });
+  __LC.E.sub = 'grille'; __LC.E.vue = 'classe'; __LC.E.cibleId = cl; });
+await onglet('appel'); await onglet('edt'); await w(700);
+ok('semaines A/B : deux séances « Sem. A » et « Sem. B » partagent la même case', await page.evaluate(() => { const ab = document.querySelector('.edt-ab'); return !!ab && /Sem\. A/.test(ab.innerText) && /Sem\. B/.test(ab.innerText); }) && /Cette semaine : A/.test(await texte()));
+const sw1 = await page.evaluate(() => __DB.edt_seances.find(x => x.id === 'sA').creneau_id);
+const autreS = await page.evaluate(() => [...document.querySelectorAll('[data-seance]')].map(b => b.dataset.seance).find(id => id !== 'sA' && id !== 'sB'));
+const sw2 = await page.evaluate(id => __DB.edt_seances.find(x => x.id === id).creneau_id, autreS);
+await clic('[data-seance="sA"]'); await w(300); await clic('#e-echange'); await w(200); await clic(`[data-seance="${autreS}"]`); await w(600);
+ok('échange de deux séances (direction) : les créneaux sont inversés', await page.evaluate((a, b, c1, c2) => __DB.edt_seances.find(x => x.id === 'sA').creneau_id === c2 && __DB.edt_seances.find(x => x.id === a).creneau_id === c1 && /Séances échangées/.test(document.querySelector('#vue').innerText), autreS, null, sw1, sw2));
+// Semaine réelle : reporter et échanger un cours
+const lundiProchain = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d.toLocaleDateString('fr-CA'); });
+await page.evaluate(l => { const en = __DB.enseignements.find(e => e.classe_id === __DB.classes[0].id); const mk = (h) => ({ id: 'cours-' + h, enseignement_id: en.id, debut: new Date(`${l}T${h}:00`).toISOString(), fin: new Date(`${l}T${h}:55`.replace(':00:55', ':55')).toISOString(), salle: 'Salle 1', annule: false, groupe_id: null, remplacant_id: null, report_de: null });
+  __DB.cours.push({ ...mk('08:00'), fin: new Date(`${l}T08:55:00`).toISOString() }, { ...mk('10:10'), fin: new Date(`${l}T11:05:00`).toISOString() }); __LC.E.sub = 'semaine'; __LC.E.semLundi = l; __LC.E.semVue = 'classe'; __LC.E.semCible = __DB.classes[0].id; }, lundiProchain);
+await onglet('appel'); await onglet('edt'); await w(700);
+ok('semaine : les cours de la semaine s’affichent par jour', (await page.$$('[data-cours]')).length >= 2 && /Semaine du/.test(await texte()));
+await clic('[data-cours="cours-08:00"]'); await w(500);
+ok('semaine : panneau Reporter / Échanger sur un cours', !!(await page.$('#c-reporter')) && !!(await page.$('#c-echanger')));
+const mardi = await page.evaluate(l => { const d = new Date(l + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.toLocaleDateString('fr-CA'); }, lundiProchain);
+await page.$eval('#c-rdate', (i, v) => { i.value = v; i.dispatchEvent(new Event('change')); }, mardi); await w(300);
+await page.select('#c-rcr', '13:30'); await page.$eval('#c-rmotif', i => { i.value = 'Sortie au musée'; }); await clic('#c-reporter'); await w(700);
+ok('semaine : cours reporté au mardi 13 h 30 (date d’origine gardée, motif), visible dans « Changements récents »', await page.evaluate(m => { const c = __DB.cours.find(x => x.id === 'cours-08:00'); return c.report_de && new Date(c.debut).toLocaleDateString('fr-CA') === m && c.motif_report === 'Sortie au musée' && /Changements récents/.test(document.querySelector('#vue').innerText) && /Sortie au musée/.test(document.querySelector('#vue').innerText); }, mardi));
+await clic('[data-cours="cours-10:10"]'); await w(600);
+await clic('#c-echanger'); await w(600);
+ok('semaine : échange de deux cours', await page.evaluate(() => { const a = __DB.cours.find(x => x.id === 'cours-10:10'); return a.motif_report === 'Échange de cours' && /Cours échangés/.test(document.querySelector('#vue').innerText); }));
+// Vie scolaire : saisit l'indisponibilité d'un professeur
+await page.evaluate(() => { __DB.__droitsEdt = { admin: false, vie_scolaire: true, personnel: true, profil_id: null }; __LC.E.droits = null; __LC.E.sub = 'indispo'; });
+await onglet('appel'); await onglet('edt'); await w(700);
+ok('vie scolaire : onglet « Indisponibilités des professeurs », pas de génération', !!(await page.$('[data-esub="indispo"]')) && !(await page.$('[data-esub="generer"]')) && /Quand un professeur te prévient/.test(await texte()));
+await page.select('#r-jour', '3'); await page.$eval('#r-motif', i => { i.value = 'Formation académique'; }); await clic('#i-ajout'); await w(600);
+ok('vie scolaire : indisponibilité saisie pour le professeur, marquée « Nouveau »', await page.evaluate(() => __DB.edt_regles.some(r => r.cible_type === 'professeur' && r.cible_id === 'p2' && r.jour === 3 && r.motif === 'Formation académique') && /Nouveau/.test(document.querySelector('#vue').innerText)));
+// Professeur : « Mon emploi du temps », « Ma semaine », « Mes indisponibilités »
+await page.evaluate(() => { __DB.__droitsEdt = { admin: false, vie_scolaire: false, personnel: true, profil_id: 'p2' }; __LC.E.droits = null; __LC.E.defautFait = false; __LC.E.sub = 'grille';
+  __DB.enseignements.filter(e => e.classe_id === __DB.classes[0].id).forEach(e => { e.professeur_id = 'p2'; }); });
+await onglet('appel'); await onglet('edt'); await w(700);
+ok('rôle prof : « Mon emploi du temps » (vue professeur sur lui-même), sans génération ni déplacement', await page.evaluate(() => /Mon emploi du temps/.test(document.querySelector('.sousnav').innerText) && /Ma semaine/.test(document.querySelector('.sousnav').innerText) && /Mes indisponibilités/.test(document.querySelector('.sousnav').innerText)
+  && __LC.E.vue === 'prof' && __LC.E.cibleId === 'p2' && document.querySelectorAll('.edt-s').length > 0 && !document.querySelector('[data-esub="generer"]') && (document.querySelector('[data-seance]').click(), !document.querySelector('#e-verrou'))));
+await page.evaluate(() => { __DB.__droitsEdt = null; __LC.E.droits = null; __LC.E.defautFait = false; __LC.E.sub = 'grille'; __DB.enseignements.forEach(e => { e.professeur_id = null; });
+  __DB.cours.splice(0, __DB.cours.length, ...__DB.cours.filter(c => !c.edt_version_id && !String(c.id).startsWith('cours-'))); });
 await onglet('appel');
 
 // --- Étape 5 : conseil de classe (pilotage + écran projeté) ---

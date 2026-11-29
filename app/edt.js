@@ -8,7 +8,7 @@
   const { refaire, estReseau } = window.LCVS.outils;
   const O = window.LCVS.notesOutils, N = O.N, { opt } = O;
   const E = { sub: 'grille', D: null, err: '', versionId: '', vue: 'classe', cibleId: '', sel: '', libres: [], conflits: [], gen: { enCours: false, progres: null, res: null, nom: '', duree: 8000, garder: true },
-    regleCible: 'professeur', confirmer: '' };
+    regleCible: 'professeur', confirmer: '', droits: null, echange: false, semLundi: '', semVue: '', semCible: '', semCours: [], changements: [], coursSel: '', mesProchains: [], defautFait: false };
   window.__LC.E = E;
   const JOURS = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
 
@@ -24,12 +24,26 @@
     .edt-panneau { background:#faf7ef; border:1px solid var(--filet); border-radius:12px; padding:12px; margin-top:10px; }
     .edt-prog { height:10px; background:#eee7d6; border-radius:5px; overflow:hidden; } .edt-prog i { display:block; height:100%; background:var(--sarcelle); transition:width .3s; }
     .edt-diag li.grave { color:var(--rouge); font-weight:700; }
+    .edt-ab { display:flex; flex-direction:column; gap:2px; height:100%; } .edt-ab .edt-s { flex:1; }
+    .edt-sem { font-size:10px; font-weight:700; background:#fff; border-radius:4px; padding:0 4px; margin-left:4px; }
+    .sem-jours { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; } .sem-jour h4 { margin:0 0 6px; font-size:13px; color:var(--vert); }
+    .sem-c { border-radius:8px; padding:6px 8px; margin-bottom:6px; font-size:12.5px; cursor:pointer; border-left:4px solid rgba(0,0,0,.25); } .sem-c.annule { opacity:.55; text-decoration:line-through; }
+    .sem-c.sel { outline:3px solid var(--or); } .sem-c .tag { font-size:10.5px; padding:1px 6px; }
+    .nouveau { background:#fff4d6; }
     td.edt-c select, td.edt-c input { padding:5px 6px; font-size:13px; } td.edt-c input[type=number] { width:64px; }
   `;
   document.head.appendChild(css);
 
   // ---------- Outils ----------
-  const estAdm = () => !!N.droits.admin;
+  const estAdm = () => E.droits ? !!E.droits.admin : !!N.droits.admin;
+  const estVS = () => !!(E.droits && E.droits.vie_scolaire);
+  const moi = () => (E.droits && E.droits.profil_id) || null;
+  const lundiDe = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+  const plusJours = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  const heureParis = iso => new Date(iso).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
+  const jourParis = iso => new Date(iso).toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' });
+  const enseignantDe = c => c.remplacant_id || (ens(c.enseignement_id) || {}).professeur_id;
+  const peutModifierCours = c => estVS() || estAdm() || (moi() && enseignantDe(c) === moi());
   const D = () => E.D;
   const V = () => (D() && D().versions.find(v => v.id === E.versionId)) || null;
   const ens = id => D().enseignements.find(e => e.id === id);
@@ -48,11 +62,14 @@
   // ---------- Chargement ----------
   async function chargerEdt() {
     E.err = ''; await O.chargerBase();
+    if (!E.droits) { const dr = await sb.rpc('mes_droits_edt', {}); E.droits = dr.error ? { admin: !!N.droits.admin, vie_scolaire: !!N.droits.admin, personnel: true, profil_id: null } : dr.data; }
     const r = await sb.rpc('edt_donnees', {});
     if (r.error) { E.err = /edt_donnees|function/.test(r.error.message) ? 'L’emploi du temps n’est pas encore installé (migration 0016).' : erreur(r.error); E.D = null; return; }
     E.D = r.data;
     if (!E.D.versions.some(v => v.id === E.versionId)) E.versionId = ((E.D.versions.find(v => v.statut === 'publie') || E.D.versions[0]) || {}).id || '';
+    if (!E.defautFait) { E.defautFait = true; if (!estAdm() && moi() && E.D.professeurs.some(p => p.id === moi())) { E.vue = 'prof'; E.cibleId = moi(); } }  // « Mon emploi du temps »
     if (!listeCibles().some(([id]) => id === E.cibleId)) E.cibleId = (listeCibles()[0] || [])[0] || '';
+    if (E.sub === 'semaine') await chargerSemaine();
     if (E.sel && !(V() && V().seances.some(s => s.id === E.sel))) { E.sel = ''; E.libres = []; }
     E.conflits = [];
     if (V() && E.sub === 'grille') { const c = await sb.rpc('controler_edt', { p_version: E.versionId }); if (!c.error) E.conflits = c.data || []; }
@@ -63,26 +80,29 @@
   function htmlGrille(seances, cible, cliquable) {
     const cr = creneauxTries(), jours = [...new Set(cr.map(c => c.jour))].sort(), heures = [...new Set(cr.map(c => c.debut + '|' + c.fin))].sort();
     const parCreneau = new Map(); const couvert = new Set();
-    seances.filter(s => cibleDe(s) === cible).forEach(s => { const c0 = cr.find(c => c.id === s.creneau_id); if (!c0) return; parCreneau.set(c0.id, s);
+    seances.filter(s => cibleDe(s) === cible).forEach(s => { const c0 = cr.find(c => c.id === s.creneau_id); if (!c0) return; parCreneau.set(c0.id, (parCreneau.get(c0.id) || []).concat(s));
       const duJour = cr.filter(c => c.jour === c0.jour), i = duJour.indexOf(c0); for (let k = 1; k < dureeSeance(s); k++) if (duJour[i + k]) couvert.add(duJour[i + k].id); });
     const ligne = h => { const [d, f] = h.split('|');
       return `<tr><td class="h">${d}<br>${f}</td>${jours.map(j => { const c = cr.find(x => x.jour === j && x.debut === d); if (!c) return '<td class="hors"></td>'; if (couvert.has(c.id)) return '';
-        const s = parCreneau.get(c.id);
+        const liste = (parCreneau.get(c.id) || []).sort((a, b) => String(a.semaine).localeCompare(String(b.semaine))), s = liste[0];
         if (!s) return `<td class="${cliquable && E.libres.includes(c.id) ? 'libre' : 'vide'}" ${cliquable && E.libres.includes(c.id) ? `data-vers="${c.id}" title="Déplacer ici"` : ''}></td>`;
-        const e = ens(s.enseignement_id), L = dureeSeance(s), autre = E.vue === 'classe' ? nomProf(e.professeur_id) : nomCl(e.classe_id);
-        return `<td rowspan="${L}"><div class="edt-s ${E.sel === s.id ? 'sel' : ''}" ${cliquable ? `data-seance="${s.id}"` : ''} style="background:${teinte(e.matiere_id)}">
-          <b>${s.verrouillee ? '🔒 ' : ''}${esc(nomMat(e.matiere_id))}</b><small>${esc(autre || '')}${e.groupe_id ? ' · ' + esc(nomGroupe(e.groupe_id)) : ''}</small>${(s.salle_id || e.salle_id) && E.vue !== 'salle' ? `<small>${esc(nomSalle(s.salle_id || e.salle_id))}</small>` : ''}</div></td>`; }).join('')}</tr>`; };
+        const carte = x => { const e = ens(x.enseignement_id), autre = E.vue === 'classe' ? nomProf(e.professeur_id) : nomCl(e.classe_id);
+          return `<div class="edt-s ${E.sel === x.id ? 'sel' : ''}" ${cliquable ? `data-seance="${x.id}"` : ''} style="background:${teinte(e.matiere_id)}">
+          <b>${x.verrouillee ? '🔒 ' : ''}${esc(nomMat(e.matiere_id))}${x.semaine ? `<span class="edt-sem">Sem. ${x.semaine}</span>` : ''}</b><small>${esc(autre || '')}${e.groupe_id ? ' · ' + esc(nomGroupe(e.groupe_id)) : ''}</small>${(x.salle_id || e.salle_id) && E.vue !== 'salle' ? `<small>${esc(nomSalle(x.salle_id || e.salle_id))}</small>` : ''}</div>`; };
+        return `<td rowspan="${Math.max(...liste.map(dureeSeance))}">${liste.length > 1 ? `<div class="edt-ab">${liste.map(carte).join('')}</div>` : carte(s)}</td>`; }).join('')}</tr>`; };
     return `<div class="tablewrap"><table class="edt-grille"><thead><tr><th></th>${jours.map(j => `<th>${JOURS[j]}</th>`).join('')}</tr></thead><tbody>${heures.map(ligne).join('')}</tbody></table></div>`;
   }
 
   // ---------- Vues ----------
   function vueEdt() {
-    const onglets = [['grille', 'Grille'], ...(estAdm() ? [['generer', 'Générer'], ['contraintes', 'Contraintes'], ['publier', 'Publier']] : [])];
+    const onglets = [['grille', estAdm() || estVS() ? 'Grille' : 'Mon emploi du temps'], ['semaine', estAdm() || estVS() ? 'Semaine' : 'Ma semaine'],
+      ...(estAdm() ? [['generer', 'Générer'], ['contraintes', 'Contraintes'], ['publier', 'Publier']] : [['indispo', estVS() ? 'Indisponibilités des professeurs' : 'Mes indisponibilités']])];
     const nav = `<div class="sousnav">${onglets.map(([k, l]) => `<button data-esub="${k}" class="${E.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (E.err) return `${msg()}<div class="carte"><h2>Emploi du temps</h2>${nav}<div class="msg err">${esc(E.err)}</div></div>`;
     if (!D()) return `${msg()}<div class="carte"><h2>Emploi du temps</h2>${nav}<p class="doux">Chargement…</p></div>`;
-    const corps = E.sub === 'generer' && estAdm() ? vueGenerer() : E.sub === 'contraintes' && estAdm() ? vueContraintes() : E.sub === 'publier' && estAdm() ? vuePublier() : vueGrille();
-    return `${msg()}<div class="carte"><h2>Emploi du temps ${D().annee ? `<span class="doux">${esc(D().annee.libelle)}</span>` : ''}</h2>${nav}${corps}</div>`;
+    const corps = E.sub === 'generer' && estAdm() ? vueGenerer() : E.sub === 'contraintes' && estAdm() ? vueContraintes() : E.sub === 'publier' && estAdm() ? vuePublier()
+      : E.sub === 'semaine' ? vueSemaine() : E.sub === 'indispo' && !estAdm() ? vueIndispo() : vueGrille();
+    return `${msg()}<div class="carte"><h2>Emploi du temps ${D().annee ? `<span class="doux">${esc(D().annee.libelle)}</span>` : ''} <span class="tag">Cette semaine : ${esc(D().semaine_courante || 'A')}</span></h2>${nav}${corps}</div>`;
   }
   const selVersion = () => `<select id="e-version">${D().versions.map(v => opt(v.id, v.nom + (v.statut === 'publie' ? ' ✓ publiée' : ''), v.id === E.versionId)).join('') || opt('', 'Aucune version')}</select>`;
   function vueGrille() {
@@ -93,6 +113,7 @@
         ${estAdm() ? `<p class="petit">${E.libres.length ? `Clique sur une case verte pour déplacer la séance (${E.libres.length} places possibles sans conflit).` : 'Aucune autre place possible sans conflit.'}</p>
         <div class="barre"><button class="b sec" id="e-verrou">${sel.verrouillee ? '🔓 Déverrouiller' : '🔒 Verrouiller (gardée à la génération)'}</button>
           <label class="petit">Salle <select id="e-salle">${opt('', '— aucune —', !sel.salle_id)}${D().salles.map(s => opt(s.id, s.nom, s.id === sel.salle_id)).join('')}</select></label>
+          <button class="b sec" id="e-echange">${E.echange ? 'Clique maintenant sur l’autre séance…' : '⇄ Échanger avec une autre séance'}</button>
           <button class="b sec" id="e-desel">Fermer</button></div>` : ''}</div>`; })() : '';
     return `<div class="barre">${selVersion()}
         <select id="e-vue">${opt('classe', 'Par classe', E.vue === 'classe')}${opt('prof', 'Par professeur', E.vue === 'prof')}${opt('salle', 'Par salle', E.vue === 'salle')}</select>
@@ -131,11 +152,11 @@
         <td class="edt-c"><select data-ens-salle="${e.id}">${opt('', '—', !e.salle_id)}${D().salles.map(s => opt(s.id, s.nom, s.id === e.salle_id)).join('')}</select></td>
         <td class="edt-c"><select data-ens-grp="${e.id}">${opt('', 'Classe entière', !e.groupe_id)}${D().groupes.filter(g => g.classe_id === cl).map(g => opt(g.id, g.nom, g.id === e.groupe_id)).join('')}</select></td></tr>`).join('') || '<tr><td colspan="6" class="doux">Aucune matière pour cette classe (onglet « Matières et coefficients »).</td></tr>'}
       </tbody></table></div>
-      <p class="petit doux">« Séance » : durée d’une séance (ex. EPS 2 h). S’il reste des heures (EPS 3 h), une séance plus courte est ajoutée.</p>
+      <p class="petit doux">« Séance » : durée d’une séance (ex. EPS 2 h). S’il reste des heures (EPS 3 h), une séance plus courte est ajoutée. Une demi-heure (ex. 1,5 h) devient une heure une semaine sur deux (semaine A ou B).</p>
       <h3 style="margin-top:16px">Indisponibilités et préférences</h3>
       <p class="petit doux">Obligatoire : jamais de cours à ce moment-là. Préférence : évité si possible (poids 1 à 5).</p>
-      <div class="tablewrap"><table><tbody>${D().regles.map(r => `<tr><td>${esc({ professeur: 'Professeur', classe: 'Classe', salle: 'Salle', matiere: 'Matière' }[r.cible_type])} : <strong>${esc(nomCible(r))}</strong></td>
-        <td>${r.jour ? JOURS[r.jour] : 'Tous les jours'}${r.debut ? ` ${r.debut}–${r.fin}` : ' (journée)'}</td><td>${r.obligatoire ? '<span class="tag">Obligatoire</span>' : `Préférence · poids ${r.poids}`}</td><td>${esc(r.motif || '')}</td>
+      <div class="tablewrap"><table><tbody>${D().regles.map(r => `<tr class="${estRecente(r) ? 'nouveau' : ''}"><td>${esc({ professeur: 'Professeur', classe: 'Classe', salle: 'Salle', matiere: 'Matière' }[r.cible_type])} : <strong>${esc(nomCible(r))}</strong></td>
+        <td>${r.jour ? JOURS[r.jour] : 'Tous les jours'}${r.debut ? ` ${r.debut}–${r.fin}` : ' (journée)'}</td><td>${r.obligatoire ? '<span class="tag">Obligatoire</span>' : `Préférence · poids ${r.poids}`}</td><td>${esc(r.motif || '')}${r.saisi_par ? `<br><span class="petit doux">saisie par ${esc(r.saisi_par)}${r.created_at ? ' le ' + new Date(r.created_at).toLocaleDateString('fr-FR') : ''}</span>` : ''}</td>
         <td><button class="b danger" data-regle-suppr="${r.id}">Retirer</button></td></tr>`).join('') || '<tr><td class="doux">Aucune pour l’instant.</td></tr>'}</tbody></table></div>
       <div class="edt-panneau"><div class="barre">
         <select id="r-type">${Object.entries({ professeur: 'Professeur', classe: 'Classe', salle: 'Salle', matiere: 'Matière' }).map(([k, l]) => opt(k, l, E.regleCible === k)).join('')}</select>
@@ -164,8 +185,100 @@
       ${v && v.statut !== 'publie' ? `<div class="barre"><button class="b danger" id="p-suppr">${E.confirmer === 'suppr' ? 'Confirmer la suppression du brouillon' : 'Supprimer ce brouillon'}</button></div>` : ''}`;
   }
 
+  const estRecente = r => r.created_at && Date.now() - new Date(r.created_at) < 7 * 864e5;
+  // ---------- Indisponibilités (professeur pour lui-même, vie scolaire pour un professeur) ----------
+  function vueIndispo() {
+    const profs = estVS() ? D().professeurs : D().professeurs.filter(p => p.id === moi());
+    const liste = D().regles.filter(r => r.cible_type === 'professeur' && (estVS() || r.cible_id === moi()));
+    const cr = creneauxTries();
+    if (!profs.length) return '<p class="doux">Ton compte n’est pas encore relié à un professeur : la direction ou la vie scolaire peut saisir tes indisponibilités.</p>';
+    return `<p class="petit">${estVS() ? 'Quand un professeur te prévient d’une indisponibilité, saisis-la ici : la direction en tient compte pour l’emploi du temps.' : 'Indique quand tu ne peux pas avoir cours. La direction et la vie scolaire les voient.'}</p>
+      <div class="tablewrap"><table><tbody>${liste.map(r => `<tr class="${estRecente(r) ? 'nouveau' : ''}"><td><strong>${esc(nomProf(r.cible_id))}</strong></td><td>${r.jour ? JOURS[r.jour] : 'Tous les jours'}${r.debut ? ` ${r.debut}–${r.fin}` : ' (journée)'}</td>
+        <td>${r.obligatoire ? 'Indisponible' : `Si possible, éviter (poids ${r.poids})`}</td><td>${esc(r.motif || '')}${r.saisi_par ? `<br><span class="petit doux">saisie par ${esc(r.saisi_par)}</span>` : ''}${estRecente(r) ? ' <span class="tag">Nouveau</span>' : ''}</td>
+        <td><button class="b danger" data-regle-suppr="${r.id}">Retirer</button></td></tr>`).join('') || '<tr><td class="doux">Aucune indisponibilité.</td></tr>'}</tbody></table></div>
+      <div class="edt-panneau"><div class="barre">
+        <select id="i-prof">${profs.map(p => opt(p.id, p.nom, p.id === moi())).join('')}</select>
+        <select id="r-jour">${opt('', 'Tous les jours')}${[1, 2, 3, 4, 5, 6].filter(j => cr.some(c => c.jour === j)).map(j => opt(j, JOURS[j])).join('')}</select>
+        <select id="r-plage">${opt('jour', 'Toute la journée')}${opt('matin', 'Le matin')}${opt('aprem', 'L’après-midi')}${opt('perso', 'Heures précises')}</select>
+        <input id="r-debut" type="time" value="08:00" hidden><input id="r-fin" type="time" value="10:00" hidden></div>
+        <div class="barre"><select id="r-oblig">${opt('1', 'Indisponible (obligatoire)')}${opt('p3', 'Si possible, éviter')}</select>
+        <input id="r-motif" placeholder="Motif (facultatif)" maxlength="200" style="flex:1"><button class="b" id="i-ajout">Ajouter</button></div></div>`;
+  }
+  function liensIndispo() {
+    const a = $('#i-ajout'); if (!a) return;
+    a.onclick = async () => {
+      const pl = $('#r-plage').value, [debut, fin] = pl === 'matin' ? ['07:00', '12:30'] : pl === 'aprem' ? ['12:30', '19:00'] : pl === 'perso' ? [$('#r-debut').value, $('#r-fin').value] : [null, null];
+      if (pl === 'perso' && !(debut && fin && fin > debut)) { dire('err', 'Heures précises : la fin doit être après le début.'); return refaire(); }
+      const ob = $('#r-oblig').value;
+      const r = await sb.from('edt_regles').insert({ cible_type: 'professeur', cible_id: $('#i-prof').value, jour: $('#r-jour').value ? Number($('#r-jour').value) : null, debut, fin, obligatoire: ob === '1', poids: 3, motif: $('#r-motif').value.trim() || null });
+      dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Indisponibilité enregistrée : la direction et la vie scolaire la voient.'); recharger(); };
+  }
+
+  // ---------- Semaine réelle (cours publiés) : reporter ou échanger un cours ----------
+  async function chargerSemaine() {
+    if (!E.semLundi) E.semLundi = lundiDe(new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' }));
+    if (!E.semVue) { E.semVue = !estAdm() && !estVS() && moi() ? 'prof' : 'classe'; E.semCible = E.semVue === 'prof' ? moi() : ((D().classes[0] || {}).id || ''); }
+    const du = new Date(E.semLundi + 'T00:00:00').toISOString(), au = new Date(plusJours(E.semLundi, 7) + 'T00:00:00').toISOString();
+    const champs = 'id,enseignement_id,debut,fin,salle,annule,motif_annulation,report_de,motif_report,remplacant_id,groupe_id';
+    const r = await sb.from('cours').select(champs).gte('debut', du).lt('debut', au).order('debut');
+    E.semCours = r.error ? [] : (r.data || []);
+    E.changements = [];
+    if (estVS() || estAdm()) { const c = await sb.from('cours').select(champs + ',updated_at').not('report_de', 'is', null).order('updated_at', { ascending: false }).limit(15); if (!c.error) E.changements = c.data || []; }
+  }
+  function vueSemaine() {
+    const cibles = E.semVue === 'prof' ? D().professeurs.map(p => [p.id, p.nom]) : D().classes.map(c => [c.id, c.nom]);
+    const vis = E.semCours.filter(c => { const e = ens(c.enseignement_id); if (!e) return false; return E.semVue === 'prof' ? enseignantDe(c) === E.semCible : e.classe_id === E.semCible; });
+    const jours = [0, 1, 2, 3, 4, 5].map(k => plusJours(E.semLundi, k)).filter((d, k) => k < 5 || vis.some(c => jourParis(c.debut) === d));
+    const sel = E.semCours.find(c => c.id === E.coursSel);
+    const carteC = c => { const e = ens(c.enseignement_id);
+      return `<div class="sem-c ${c.annule ? 'annule' : ''} ${E.coursSel === c.id ? 'sel' : ''}" data-cours="${c.id}" style="background:${teinte(e.matiere_id)}"><b>${heureParis(c.debut)}–${heureParis(c.fin)}</b> ${esc(nomMat(e.matiere_id))}<br>
+        <span class="petit">${esc(E.semVue === 'prof' ? nomCl(e.classe_id) : nomProf(enseignantDe(c)))}${c.salle ? ' · ' + esc(c.salle) : ''}</span>
+        ${c.annule ? '<br><span class="tag">Annulé</span>' : ''}${c.report_de ? `<br><span class="tag">Déplacé (prévu le ${new Date(c.report_de).toLocaleDateString('fr-FR')} à ${heureParis(c.report_de)})</span>` : ''}${c.remplacant_id ? '<br><span class="tag">Remplacement</span>' : ''}</div>`; };
+    const panneau = sel ? (() => { const e = ens(sel.enseignement_id), j = jourParis(sel.debut), jr = new Date(j + 'T12:00:00').getDay() || 7;
+      if (!peutModifierCours(sel)) return `<div class="edt-panneau">${esc(nomCl(e.classe_id))} · ${esc(nomMat(e.matiere_id))} — seuls le professeur du cours, la vie scolaire et la direction peuvent le déplacer.</div>`;
+      const autres = E.mesProchains.filter(c => c.id !== sel.id && !c.annule && enseignantDe(c) === enseignantDe(sel));
+      return `<div class="edt-panneau"><strong>${esc(nomCl(e.classe_id))} · ${esc(nomMat(e.matiere_id))}</strong> <span class="doux">le ${new Date(sel.debut).toLocaleDateString('fr-FR')} à ${heureParis(sel.debut)}</span>
+        <h3 style="margin-top:8px">Reporter</h3><div class="barre"><input type="date" id="c-rdate" value="${esc(E.rDate || j)}">
+          <select id="c-rcr">${creneauxTries().filter(c => c.jour === (new Date((E.rDate || j) + 'T12:00:00').getDay() || 7)).map(c => opt(c.debut, c.debut + '–' + c.fin)).join('') || opt('', 'Aucun créneau ce jour-là')}</select>
+          <input id="c-rmotif" placeholder="Motif (ex. sortie, formation)" maxlength="200"><button class="b" id="c-reporter">Reporter</button></div>
+        <h3>Échanger avec un autre cours${E.semVue === 'prof' || !estVS() ? '' : ' du même professeur'}</h3><div class="barre"><select id="c-autre">${autres.map(c => opt(c.id, `${new Date(c.debut).toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' })} ${heureParis(c.debut)} · ${nomCl(ens(c.enseignement_id).classe_id)} ${nomMat(ens(c.enseignement_id).matiere_id)}`)).join('') || opt('', 'Aucun autre cours dans les 3 semaines')}</select>
+          <button class="b sec" id="c-echanger" ${autres.length ? '' : 'disabled'}>Échanger</button><button class="b sec" id="c-fermer">Fermer</button></div>
+        <p class="petit doux">La base vérifie qu’aucune classe ni aucun professeur n’a deux cours en même temps. Impossible si l’appel du cours est déjà validé.</p></div>`; })() : '';
+    return `<div class="barre"><button class="b sec" id="s-prec">◀</button><strong>Semaine du ${new Date(E.semLundi + 'T12:00:00').toLocaleDateString('fr-FR')}</strong><button class="b sec" id="s-suiv">▶</button>
+        ${estAdm() || estVS() ? `<select id="s-vue">${opt('classe', 'Par classe', E.semVue === 'classe')}${opt('prof', 'Par professeur', E.semVue === 'prof')}</select>
+        <select id="s-cible">${cibles.map(([id, nn]) => opt(id, nn, id === E.semCible)).join('')}</select>` : ''}</div>
+      ${vis.length ? `<div class="sem-jours">${jours.map(d => `<div class="sem-jour"><h4>${new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' })}</h4>${vis.filter(c => jourParis(c.debut) === d).map(carteC).join('') || '<p class="petit doux">—</p>'}</div>`).join('')}</div>`
+        : '<p class="doux">Aucun cours cette semaine (l’emploi du temps est-il publié ?).</p>'}${panneau}
+      ${E.changements.length ? `<h3 style="margin-top:14px">Changements récents (reports et échanges)</h3><ul class="petit">${E.changements.map(c => { const e = ens(c.enseignement_id); return e ? `<li>${esc(nomCl(e.classe_id))} ${esc(nomMat(e.matiere_id))} : ${new Date(c.report_de).toLocaleDateString('fr-FR')} ${heureParis(c.report_de)} → <strong>${new Date(c.debut).toLocaleDateString('fr-FR')} ${heureParis(c.debut)}</strong>${c.motif_report ? ' · ' + esc(c.motif_report) : ''}</li>` : ''; }).join('')}</ul>` : ''}`;
+  }
+  function liensSemaine() {
+    const pr = $('#s-prec'); if (!pr) return;
+    pr.onclick = () => { E.semLundi = plusJours(E.semLundi, -7); E.coursSel = ''; recharger(); };
+    $('#s-suiv').onclick = () => { E.semLundi = plusJours(E.semLundi, 7); E.coursSel = ''; recharger(); };
+    const sv = $('#s-vue'); if (sv) sv.onchange = () => { E.semVue = sv.value; E.semCible = sv.value === 'prof' ? ((D().professeurs[0] || {}).id || '') : ((D().classes[0] || {}).id || ''); E.coursSel = ''; refaire(); };
+    const sc = $('#s-cible'); if (sc) sc.onchange = () => { E.semCible = sc.value; E.coursSel = ''; refaire(); };
+    document.querySelectorAll('[data-cours]').forEach(b => b.onclick = async () => {
+      if (E.coursSel === b.dataset.cours) { E.coursSel = ''; return refaire(); }
+      E.coursSel = b.dataset.cours; E.rDate = ''; const c = E.semCours.find(x => x.id === E.coursSel);
+      const r = await sb.from('cours').select('id,enseignement_id,debut,fin,annule,remplacant_id').gte('debut', new Date().toISOString()).lt('debut', new Date(Date.now() + 21 * 864e5).toISOString()).order('debut');
+      E.mesProchains = (r.data || []).filter(x => enseignantDe(x) === enseignantDe(c)); refaire(); });
+    const rd = $('#c-rdate'); if (rd) rd.onchange = () => { E.rDate = rd.value; refaire(); };
+    const fe = $('#c-fermer'); if (fe) fe.onclick = () => { E.coursSel = ''; refaire(); };
+    const rp = $('#c-reporter'); if (rp) rp.onclick = async () => {
+      const d = $('#c-rdate').value, h = $('#c-rcr').value; if (!d || !h) { dire('err', 'Choisis une date et un créneau.'); return refaire(); }
+      const r = await sb.rpc('reporter_cours', { p_cours: E.coursSel, p_debut: new Date(`${d}T${h}:00`).toISOString(), p_motif: $('#c-rmotif').value.trim() || null });
+      dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Cours reporté. La vie scolaire voit le changement.'); if (!r.error) E.coursSel = ''; recharger(); };
+    const ec = $('#c-echanger'); if (ec) ec.onclick = async () => {
+      const r = await sb.rpc('echanger_cours', { p_a: E.coursSel, p_b: $('#c-autre').value, p_motif: null });
+      dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Cours échangés. La vie scolaire voit le changement.'); if (!r.error) E.coursSel = ''; recharger(); };
+  }
+
   // ---------- Actions ----------
   async function selectionner(id) {
+    if (E.echange && E.sel && E.sel !== id && estAdm()) {
+      E.echange = false; const r = await sb.rpc('echanger_seances', { p_a: E.sel, p_b: id });
+      dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Séances échangées.'); await chargerEdt(); E.sel = ''; E.libres = []; return refaire(); }
+    E.echange = false;
     if (E.sel === id) { E.sel = ''; E.libres = []; return refaire(); }
     E.sel = id; E.libres = estAdm() && window.EDTSolveur ? window.EDTSolveur.creneauxLibres(D(), V().seances, id) : []; refaire();
   }
@@ -179,7 +292,7 @@
     const options = { graine: Math.floor(Math.random() * 1e9), dureeMs: Number(g.duree), seances: g.garder && v ? v.seances : [] };
     const fin = res => { g.enCours = false; g.res = res; refaire(); };
     try {
-      const w = new Worker('edt-solveur.js?v=1');
+      const w = new Worker('edt-solveur.js?v=2');
       w.onmessage = ev => { const m = ev.data; if (m.type === 'progres') { g.progres = m; const b = document.querySelector('.edt-prog i'); if (b) b.style.width = Math.round(m.avance * 100) + '%'; }
         else if (m.type === 'fin') { w.terminate(); fin(m.resultat); } else { w.terminate(); g.enCours = false; dire('err', m.message); refaire(); } };
       w.onerror = () => { w.terminate(); setTimeout(() => fin(window.EDTSolveur.generer(D(), options)), 0); };
@@ -202,7 +315,9 @@
     document.querySelectorAll('[data-vers]').forEach(c => c.onclick = () => modifier({ p_creneau: c.dataset.vers }, 'Séance déplacée.'));
     const vr = $('#e-verrou'); if (vr) vr.onclick = () => { const s = V().seances.find(x => x.id === E.sel); modifier({ p_verrouillee: !s.verrouillee }, s.verrouillee ? 'Séance déverrouillée.' : 'Séance verrouillée : la génération la gardera.'); };
     const sa = $('#e-salle'); if (sa) sa.onchange = () => modifier(sa.value ? { p_salle: sa.value } : { p_sans_salle: true }, 'Salle modifiée.');
-    const ds = $('#e-desel'); if (ds) ds.onclick = () => { E.sel = ''; E.libres = []; refaire(); };
+    const ds = $('#e-desel'); if (ds) ds.onclick = () => { E.sel = ''; E.libres = []; E.echange = false; refaire(); };
+    const ec = $('#e-echange'); if (ec) ec.onclick = () => { E.echange = !E.echange; refaire(); };
+    liensSemaine(); liensIndispo();
     const im = $('#e-imp'); if (im) im.onclick = () => { const t = listeCibles().find(([id]) => id === E.cibleId);
       window.LCVS.bulletinsOutils.imprimer(`<article class="bulletin"><div class="bu-tete"><div><h2>Emploi du temps · ${esc(t ? t[1] : '')}</h2><div>${esc(D().annee ? D().annee.libelle : '')} · ${esc(V().nom)}</div></div></div>${htmlGrille(V().seances, E.cibleId, false)}</article>`); };
     // Générer
@@ -250,7 +365,7 @@
   }
 
   // Le générateur (même fichier que le Web Worker) est chargé à l'ouverture de l'onglet.
-  const sc = document.createElement('script'); sc.src = 'edt-solveur.js?v=1'; sc.defer = true; document.head.appendChild(sc);
+  const sc = document.createElement('script'); sc.src = 'edt-solveur.js?v=2'; sc.defer = true; document.head.appendChild(sc);
 
   insererOnglet('edt', 'Emploi du temps', 'calendrier');
   Object.assign(VUES, { edt: vueEdt });

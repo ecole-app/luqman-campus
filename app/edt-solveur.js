@@ -7,6 +7,8 @@
 // S'exécute aussi comme Web Worker (message { donnees, options } → messages « progres » puis « fin »).
 (function (racine) {
   'use strict';
+  const ALT = 100000;  // position + ALT = séance placée en semaine B (sinon A) pour une séance une semaine sur deux
+  const SL = d => d % ALT;
   const POIDS = { nonPlacee: 1000, trouClasse: 10, trouProf: 3, memeJour: 4, preference: 5, desequilibre: 1 };
   const hmin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
   function alea(graine) { let a = (graine >>> 0) || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -28,22 +30,26 @@
     const S = [];
     const verrous = (seancesExistantes || []).filter(x => x.verrouillee && ens.has(x.enseignement_id) && parId.has(x.creneau_id));
     for (const e of D.enseignements) {
-      const total = Math.round(Number(e.heures_hebdo) || 0); if (total <= 0) continue;
+      const h = Number(e.heures_hebdo) || 0, total = Math.floor(h + 1e-9), demi = h - total >= 0.5 - 1e-9; if (total <= 0 && !demi) continue;
       const bloc = Math.max(1, Math.min(4, e.bloc || 1)), longueurs = [];
       for (let k = 0; k < Math.floor(total / bloc); k++) longueurs.push(bloc);
       if (total % bloc) longueurs.push(total % bloc);
       const v = verrous.filter(x => x.enseignement_id === e.id);
       longueurs.forEach(L => {
-        const j = v.findIndex(x => (x.duree || bloc) === L), lock = j >= 0 ? v.splice(j, 1)[0] : null;
-        S.push({ k: S.length, e, L, salle: (lock && lock.salle_id) || e.salle_id || null, groupe: e.groupe_id || null, fixe: lock ? parId.get(lock.creneau_id) : null });
+        const j = v.findIndex(x => (x.duree || bloc) === L && !x.semaine), lock = j >= 0 ? v.splice(j, 1)[0] : null;
+        S.push({ k: S.length, e, L, alt: false, salle: (lock && lock.salle_id) || e.salle_id || null, groupe: e.groupe_id || null, fixe: lock ? parId.get(lock.creneau_id) : null });
       });
+      if (demi) {  // la demi-heure : une heure une semaine sur deux
+        const j = v.findIndex(x => x.semaine), lock = j >= 0 ? v.splice(j, 1)[0] : null;
+        S.push({ k: S.length, e, L: 1, alt: true, salle: (lock && lock.salle_id) || e.salle_id || null, groupe: e.groupe_id || null, fixe: lock ? parId.get(lock.creneau_id) + (lock.semaine === 'B' ? ALT : 0) : null });
+      }
     }
     for (const s of S) {
       s.departs = []; s.penal = new Map();
       for (const sl of slots) {
         const ch = chaine(sl.i, s.L); if (!ch) continue;
         if (ch.some(i => regles.some(r => r.obligatoire && touche(r, s.e, s.salle, slots[i])))) continue;
-        s.departs.push(sl.i);
+        s.departs.push(sl.i); if (s.alt) s.departs.push(sl.i + ALT);
         let p = 0; ch.forEach(i => regles.forEach(r => { if (!r.obligatoire && touche(r, s.e, s.salle, slots[i])) p += (r.poids || 3) * POIDS.preference; }));
         if (p) s.penal.set(sl.i, p);
       }
@@ -57,43 +63,46 @@
     const occ = P.slots.map(() => []), pos = P.S.map(() => -1), parCle = new Map();
     const cles = (s, jour) => [`c|${s.e.classe_id}|${jour}`].concat(s.e.professeur_id ? [`p|${s.e.professeur_id}|${jour}`] : []);
     const ajouterCle = (k, s) => { let x = parCle.get(k); if (!x) parCle.set(k, x = new Set()); x.add(s.k); };
-    const conflit = (a, b) => (a.e.classe_id === b.e.classe_id && !(a.groupe && b.groupe && a.groupe !== b.groupe)) ||
-      (a.e.professeur_id && a.e.professeur_id === b.e.professeur_id) || (a.salle && a.salle === b.salle);
+    const semDe = (s, d) => s.alt ? (d >= ALT ? 'B' : 'A') : null;
+    const memeSemaine = (wa, wb) => !wa || !wb || wa === wb;
+    const conflit = (a, wa, b) => memeSemaine(wa, semDe(b, pos[b.k])) && ((a.e.classe_id === b.e.classe_id && !(a.groupe && b.groupe && a.groupe !== b.groupe)) ||
+      (a.e.professeur_id && a.e.professeur_id === b.e.professeur_id) || (a.salle && a.salle === b.salle));
     function bloquants(s, d) {
-      const ch = P.chaine(d, s.L); if (!ch) return null; const b = new Set();
-      for (const i of ch) for (const t of occ[i]) if (t !== s.k && conflit(s, P.S[t])) b.add(t);
-      const jour = P.slots[d].jour; let n = s.L;
-      for (const t of parCle.get(`c|${s.e.classe_id}|${jour}`) || []) { const u = P.S[t]; if (t !== s.k && u.e.matiere_id === s.e.matiere_id && u.groupe === s.groupe) n += u.L; }
-      if (n > P.mx) b.add(-1);
+      const ch = P.chaine(SL(d), s.L); if (!ch) return null; const b = new Set(), ws = semDe(s, d);
+      for (const i of ch) for (const t of occ[i]) if (t !== s.k && conflit(s, ws, P.S[t])) b.add(t);
+      const jour = P.slots[SL(d)].jour;
+      for (const w of ws ? [ws] : ['A', 'B']) { let n = s.L;
+        for (const t of parCle.get(`c|${s.e.classe_id}|${jour}`) || []) { const u = P.S[t]; if (t !== s.k && u.e.matiere_id === s.e.matiere_id && u.groupe === s.groupe && memeSemaine(w, semDe(u, pos[t]))) n += u.L; }
+        if (n > P.mx) b.add(-1); }
       return b;
     }
     const possible = (s, d) => { const b = bloquants(s, d); return !!b && b.size === 0; };
-    function poser(s, d) { pos[s.k] = d; P.chaine(d, s.L).forEach(i => occ[i].push(s.k)); cles(s, P.slots[d].jour).forEach(k => ajouterCle(k, s)); }
-    function retirer(s) { const d = pos[s.k]; if (d < 0) return; P.chaine(d, s.L).forEach(i => { const a = occ[i]; a.splice(a.indexOf(s.k), 1); }); cles(s, P.slots[d].jour).forEach(k => parCle.get(k).delete(s.k)); pos[s.k] = -1; }
+    function poser(s, d) { pos[s.k] = d; P.chaine(SL(d), s.L).forEach(i => occ[i].push(s.k)); cles(s, P.slots[SL(d)].jour).forEach(k => ajouterCle(k, s)); }
+    function retirer(s) { const d = pos[s.k]; if (d < 0) return; P.chaine(SL(d), s.L).forEach(i => { const a = occ[i]; a.splice(a.indexOf(s.k), 1); }); cles(s, P.slots[SL(d)].jour).forEach(k => parCle.get(k).delete(s.k)); pos[s.k] = -1; }
     function coutCle(k) {
       const ids = parCle.get(k); if (!ids || !ids.size) return 0;
       const rangs = new Set(), mat = new Map();
-      for (const t of ids) { const s = P.S[t], ch = P.chaine(pos[t], s.L); ch.forEach(i => rangs.add(P.slots[i].rang)); const m = s.e.matiere_id + '|' + (s.groupe || ''); mat.set(m, (mat.get(m) || 0) + 1); }
+      for (const t of ids) { const s = P.S[t], ch = P.chaine(SL(pos[t]), s.L); ch.forEach(i => rangs.add(P.slots[i].rang)); const m = s.e.matiere_id + '|' + (s.groupe || ''); mat.set(m, (mat.get(m) || 0) + 1); }
       const r = [...rangs], trous = Math.max(...r) - Math.min(...r) + 1 - r.length;
       if (k[0] === 'p') return trous * POIDS.trouProf;
       let c = trous * POIDS.trouClasse; for (const n of mat.values()) if (n > 1) c += (n - 1) * POIDS.memeJour;
       if (r.length > 7) c += (r.length - 7) * POIDS.desequilibre * 3;
       return c;
     }
-    const coutSeance = s => pos[s.k] < 0 ? POIDS.nonPlacee : (s.penal.get(pos[s.k]) || 0);
+    const coutSeance = s => pos[s.k] < 0 ? POIDS.nonPlacee : (s.penal.get(SL(pos[s.k])) || 0);
     function coutTotal() {
       let t = 0, d = { trous: 0, preferences: 0, nonPlacees: 0 };
       for (const k of parCle.keys()) { const c = coutCle(k); t += c; d.trous += c; }
       for (const s of P.S) { const c = coutSeance(s); t += c; if (pos[s.k] < 0) d.nonPlacees++; else d.preferences += c; }
       return { total: t, detail: d };
     }
-    return { occ, pos, parCle, cles, bloquants, possible, poser, retirer, coutCle, coutSeance, coutTotal };
+    return { occ, pos, parCle, cles, semDe, bloquants, possible, poser, retirer, coutCle, coutSeance, coutTotal };
   }
   // Variation de coût d'un déplacement (s : de sa place actuelle vers d, ou retrait si d < 0).
   function delta(P, E, s, d) {
     const anc = E.pos[s.k], cles = new Set();
-    if (anc >= 0) E.cles(s, P.slots[anc].jour).forEach(k => cles.add(k));
-    if (d >= 0) E.cles(s, P.slots[d].jour).forEach(k => cles.add(k));
+    if (anc >= 0) E.cles(s, P.slots[SL(anc)].jour).forEach(k => cles.add(k));
+    if (d >= 0) E.cles(s, P.slots[SL(d)].jour).forEach(k => cles.add(k));
     let avant = E.coutSeance(s); cles.forEach(k => { avant += E.coutCle(k); });
     E.retirer(s); if (d >= 0) E.poser(s, d);
     let apres = E.coutSeance(s); cles.forEach(k => { apres += E.coutCle(k); });
@@ -104,7 +113,7 @@
   function diagnostiquer(D) {
     const P = preparer(D, []), msgs = [], nomP = id => ((D.professeurs || []).find(p => p.id === id) || {}).nom || 'Professeur',
       nomC = id => ((D.classes || []).find(c => c.id === id) || {}).nom || 'Classe', nomM = id => ((D.matieres || []).find(m => m.id === id) || {}).nom || 'Matière';
-    const charge = new Map(); P.S.forEach(s => { [['p', s.e.professeur_id], ['c', s.e.classe_id]].forEach(([t, id]) => { if (!id) return; const k = t + '|' + id; charge.set(k, (charge.get(k) || 0) + s.L); }); });
+    const charge = new Map(); P.S.forEach(s => { [['p', s.e.professeur_id], ['c', s.e.classe_id]].forEach(([t, id]) => { if (!id) return; const k = t + '|' + id; charge.set(k, (charge.get(k) || 0) + (s.alt ? s.L / 2 : s.L)); }); });
     for (const [k, h] of charge) {
       const [t, id] = k.split('|'), libres = P.slots.filter(sl => !(D.regles || []).some(r => r.obligatoire && r.cible_type === (t === 'p' ? 'professeur' : 'classe') && r.cible_id === id &&
         (r.jour == null || r.jour === sl.jour) && (!r.debut || (sl.debut < hmin(r.fin) && sl.fin > hmin(r.debut))))).length;
@@ -113,8 +122,8 @@
     P.S.filter(s => !s.departs.length).forEach(s => msgs.push({ grave: true, texte: `${nomC(s.e.classe_id)} ${nomM(s.e.matiere_id)} : aucune place possible pour une séance de ${s.L} h (indisponibilités ou grille).` }));
     D.enseignements.filter(e => !(Number(e.heures_hebdo) > 0)).forEach(e => msgs.push({ grave: false, texte: `${nomC(e.classe_id)} ${nomM(e.matiere_id)} : pas d’heures par semaine indiquées, non placé.` }));
     D.enseignements.filter(e => Number(e.heures_hebdo) > 0 && !e.professeur_id).forEach(e => msgs.push({ grave: false, texte: `${nomC(e.classe_id)} ${nomM(e.matiere_id)} : pas de professeur indiqué.` }));
-    D.enseignements.filter(e => Number(e.heures_hebdo) % 1).forEach(e => msgs.push({ grave: false, texte: `${nomC(e.classe_id)} ${nomM(e.matiere_id)} : ${e.heures_hebdo} h arrondies à ${Math.round(e.heures_hebdo)} h (créneaux d’une heure).` }));
-    return { messages: msgs, aPlacer: P.S.length, heures: P.S.reduce((a, s) => a + s.L, 0), creneaux: P.slots.length };
+    D.enseignements.filter(e => { const r = Number(e.heures_hebdo) % 1; return r && Math.abs(r - 0.5) > 1e-9; }).forEach(e => msgs.push({ grave: false, texte: `${nomC(e.classe_id)} ${nomM(e.matiere_id)} : ${e.heures_hebdo} h arrondies à la demi-heure (une heure une semaine sur deux).` }));
+    return { messages: msgs, aPlacer: P.S.length, heures: P.S.reduce((a, s) => a + (s.alt ? s.L / 2 : s.L), 0), creneaux: P.slots.length, alternees: P.S.filter(s => s.alt).length };
   }
 
   // ---------- Génération ----------
@@ -161,8 +170,8 @@
     P.S.forEach(s => E.retirer(s)); P.S.forEach(s => { if (meilleur.pos[s.k] >= 0) E.poser(s, meilleur.pos[s.k]); });
     const ct = E.coutTotal(), nomC = id => ((D.classes || []).find(c => c.id === id) || {}).nom || '', nomM = id => ((D.matieres || []).find(m => m.id === id) || {}).nom || '';
     return {
-      seances: P.S.filter(s => E.pos[s.k] >= 0).map(s => ({ enseignement_id: s.e.id, creneau_id: P.slots[E.pos[s.k]].id, salle_id: s.salle, duree: s.L === (s.e.bloc || 1) ? null : s.L, verrouillee: s.fixe != null })),
-      nonPlacees: P.S.filter(s => E.pos[s.k] < 0).map(s => ({ enseignement_id: s.e.id, duree: s.L, texte: `${nomC(s.e.classe_id)} ${nomM(s.e.matiere_id)} (${s.L} h)` })),
+      seances: P.S.filter(s => E.pos[s.k] >= 0).map(s => ({ enseignement_id: s.e.id, creneau_id: P.slots[SL(E.pos[s.k])].id, salle_id: s.salle, duree: s.L === (s.e.bloc || 1) ? null : s.L, verrouillee: s.fixe != null, semaine: E.semDe(s, E.pos[s.k]) })),
+      nonPlacees: P.S.filter(s => E.pos[s.k] < 0).map(s => ({ enseignement_id: s.e.id, duree: s.L, texte: `${nomC(s.e.classe_id)} ${nomM(s.e.matiere_id)} (${s.L} h${s.alt ? ', une semaine sur deux' : ''})` })),
       cout: ct.total, detail: ct.detail, iterations: it, dureeMs: Date.now() - t0
     };
   }
@@ -188,20 +197,20 @@
     P.S.length = 0; E.pos.length = 0;
     for (const x of seances) {
       const e = P.ens.get(x.enseignement_id), d = P.parId.get(x.creneau_id); if (!e || d == null) continue;
-      const s = { k: P.S.length, e, L: x.duree || e.bloc || 1, salle: x.salle_id || e.salle_id || null, groupe: e.groupe_id || null, fixe: null, penal: new Map(), departs: [], id: x.id };
+      const s = { k: P.S.length, e, L: x.duree || e.bloc || 1, alt: !!x.semaine, salle: x.salle_id || e.salle_id || null, groupe: e.groupe_id || null, fixe: null, penal: new Map(), departs: [], id: x.id };
       const ch = P.chaine(d, s.L); if (!ch) continue;
       let p = 0; ch.forEach(i => souples.forEach(r => { if (toucheRegle(r, s, P.slots[i])) p += (r.poids || 3) * POIDS.preference; })); if (p) s.penal.set(d, p);
-      P.S.push(s); E.pos.push(-1); E.poser(s, d);
+      P.S.push(s); E.pos.push(-1); E.poser(s, d + (x.semaine === 'B' ? ALT : 0));
     }
     return { P, E };
   }
   function evaluer(D, seances) { const { E } = chargerVersion(D, seances); const c = E.coutTotal(); return { cout: c.total - c.detail.nonPlacees * POIDS.nonPlacee, detail: c.detail }; }
   function creneauxLibres(D, seances, seanceId) {
     const { P, E } = chargerVersion(D, seances), s = P.S.find(t => t.id === seanceId); if (!s) return [];
-    const obl = (D.regles || []).filter(r => r.obligatoire); E.retirer(s); const res = [];
+    const obl = (D.regles || []).filter(r => r.obligatoire), dec = E.pos[s.k] >= ALT ? ALT : 0; E.retirer(s); const res = [];
     for (const sl of P.slots) { const ch = P.chaine(sl.i, s.L); if (!ch) continue;
       if (ch.some(i => obl.some(r => toucheRegle(r, s, P.slots[i])))) continue;
-      if (E.possible(s, sl.i)) res.push(sl.id); }
+      if (E.possible(s, sl.i + dec)) res.push(sl.id); }
     return res;
   }
 
