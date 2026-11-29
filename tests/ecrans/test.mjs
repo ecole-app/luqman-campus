@@ -35,7 +35,7 @@ const onglet = async k => { await clic(`#nav [data-k="${k}"]`); await w(300); };
 await page.goto(BASE, { waitUntil: 'networkidle0' });
 await w(500);
 const onglets = await page.$$eval('#nav button', b => b.map(x => x.dataset.k));
-ok('tous les onglets sont là', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt'].every(k => onglets.includes(k)), onglets.join(','));
+ok('tous les onglets sont là', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'pedagogie'].every(k => onglets.includes(k)), onglets.join(','));
 
 // --- Appel en ligne ---
 await clic('#v-fictifs'); await w(300);
@@ -541,6 +541,62 @@ ok('rôle prof : « Mon emploi du temps » (vue professeur sur lui-même), sans 
   && __LC.E.vue === 'prof' && __LC.E.cibleId === 'p2' && document.querySelectorAll('.edt-s').length > 0 && !document.querySelector('[data-esub="generer"]') && (document.querySelector('[data-seance]').click(), !document.querySelector('#e-verrou'))));
 await page.evaluate(() => { __DB.__droitsEdt = null; __LC.E.droits = null; __LC.E.defautFait = false; __LC.E.sub = 'grille'; __DB.enseignements.forEach(e => { e.professeur_id = null; });
   __DB.cours.splice(0, __DB.cours.length, ...__DB.cours.filter(c => !c.edt_version_id && !String(c.id).startsWith('cours-'))); });
+await onglet('appel');
+
+// --- Étape 7 : espace pédagogique ---
+const ensP = await page.evaluate(() => { const cl = __DB.classes.find(c => c.niveau === '5e'), en = __DB.enseignements.find(e => e.classe_id === cl.id && __DB.matieres.find(m => m.id === e.matiere_id).code === 'EPS');
+  const t = Date.now(); __DB.cours.push({ id: 'cp-passe', enseignement_id: en.id, debut: new Date(t - 2 * 3600e3).toISOString(), fin: new Date(t - 3600e3).toISOString(), annule: false, salle: null, groupe_id: null },
+    { id: 'cp-futur', enseignement_id: en.id, debut: new Date(t + 864e5).toISOString(), fin: new Date(t + 864e5 + 3300e3).toISOString(), annule: false, salle: null, groupe_id: null });
+  __LC.P.ensId = en.id; return en.id; });
+await onglet('pedagogie'); await w(800);
+ok('pédagogie : programme en vigueur affiché avec sa référence officielle', /Programme en vigueur/.test(await texte()) && /BO n° 31 du 30-7-2020/.test(await texte()) && /texte officiel/.test(await texte()), (await texte()).slice(0, 400));
+await clic('#s-nouvelle'); await w(300);
+await page.$eval('#s-titre', i => { i.value = 'Demi-fond'; }); await page.$eval('#s-partie', i => { i.value = 'Produire une performance optimale, mesurable à une échéance donnée'; });
+await page.$eval('#s-du', i => { i.value = '2026-09-07'; }); await page.$eval('#s-au', i => { i.value = '2026-10-16'; }); await page.$eval('[data-scomp]', c => c.click());
+await clic('#s-enreg'); await w(500);
+ok('progression : séquence créée (programme rattaché, socle, brouillon)', await page.evaluate(id => { const s = __DB.sequences.find(x => x.enseignement_id === id); return s && s.titre === 'Demi-fond' && s.programme_id && s.competences.length === 1 && /Brouillon/.test(document.querySelector('#vue').innerText); }, ensP));
+await clic('#s-soumettre'); await w(500);
+ok('progression : soumise à la direction', await page.evaluate(id => __DB.sequences.find(x => x.enseignement_id === id).statut === 'soumise' && /Soumise à la direction/.test(document.querySelector('#vue').innerText), ensP));
+await page.$eval('[data-psub="validation"]', b => b.click()); await w(500);
+ok('validation : la direction voit la progression soumise', /1 séquence\(s\) soumise\(s\)/.test(await texte()));
+await clic(`[data-vrevoir="${ensP}"]`); await w(400);
+ok('validation : une reprise sans commentaire est refusée', /Indique au professeur/.test(await texte()));
+await page.$eval(`[data-vcom="${ensP}"]`, i => { i.value = 'Préciser l’évaluation finale'; }); await clic(`[data-vrevoir="${ensP}"]`); await w(500);
+ok('validation : reprise demandée avec commentaire', await page.evaluate(id => { const s = __DB.sequences.find(x => x.enseignement_id === id); return s.statut === 'a_revoir' && s.commentaire_direction === 'Préciser l’évaluation finale'; }, ensP));
+await page.evaluate(id => { __DB.sequences.find(x => x.enseignement_id === id).statut = 'soumise'; }, ensP); await page.$eval('[data-psub="progression"]', b => b.click()); await w(300); await page.$eval('[data-psub="validation"]', b => b.click()); await w(500);
+await clic(`[data-vvalider="${ensP}"]`); await w(500);
+ok('validation : progression validée', await page.evaluate(id => __DB.sequences.find(x => x.enseignement_id === id).statut === 'validee', ensP));
+// Fiches
+await page.$eval('[data-psub="fiches"]', b => b.click()); await w(500); await clic('#f-nouvelle'); await w(300);
+await page.$eval('#f-titre', i => { i.value = 'Séance 1 : test VMA'; }); await page.$eval('#f-docs', t => { t.value = 'Barème | javascript:alert(1)'; }); await clic('#f-enreg'); await w(300);
+ok('fiches : un document qui n’est pas un lien web est refusé', /https:\/\//.test(await texte()));
+await page.$eval('#f-docs', t => { t.value = 'Barème | https://exemple.fr/bareme.pdf'; }); await page.$eval('#f-obj', t => { t.value = 'Estimer sa VMA'; }); await page.$eval('#f-part', c => c.click()); await clic('#f-enreg'); await w(500);
+ok('fiches : fiche enregistrée et partagée (lien du document)', await page.evaluate(() => { const f = __DB.fiches[0]; return f && f.partagee && f.documents[0].url === 'https://exemple.fr/bareme.pdf' && /Partagée/.test(document.querySelector('#vue').innerText); }));
+await page.select(`[data-fcours="${await page.evaluate(() => __DB.fiches[0].id)}"]`, 'cp-futur'); await w(600);
+ok('fiches : « Utiliser pour un cours » remplit le cahier de textes du cours', await page.evaluate(() => { const t = __DB.cahier_textes.find(x => x.cours_id === 'cp-futur'); return t && /Séance 1 : test VMA/.test(t.contenu) && t.fiche_id === __DB.fiches[0].id; }));
+// Cahier de textes
+await page.$eval('[data-psub="cahier"]', b => b.click()); await w(500);
+await page.$eval('[data-ccontenu="cp-passe"]', t => { t.value = 'Test VMA réalisé'; }); await page.$eval('[data-cdevoirs="cp-passe"]', t => { t.value = 'Relire la fiche d’échauffement'; });
+await clic('[data-cenreg="cp-passe"]'); await w(500);
+ok('cahier de textes : contenu et devoirs enregistrés ; le cours terminé est « visible par les élèves »', await page.evaluate(() => { const t = __DB.cahier_textes.find(x => x.cours_id === 'cp-passe'); return t && t.devoirs === 'Relire la fiche d’échauffement' && /Visible par les élèves/.test(document.querySelector('#vue').innerText) && /Visible à/.test(document.querySelector('#vue').innerText); }));
+await clic('#c-apercu'); await w(500);
+ok('cahier de textes : « voir comme l’élève » montre le cours terminé, pas le cours à venir', await page.evaluate(() => { const t = document.querySelector('.pg-eleve').innerText; return /Test VMA réalisé/.test(t) && /Relire la fiche/.test(t) && !/Séance 1 : test VMA/.test(t); }));
+await page.screenshot({ path: CAP('10-cahier-de-textes.png'), fullPage: true });
+// Bibliothèque
+await page.$eval('[data-psub="bibliotheque"]', b => b.click()); await w(500);
+ok('bibliothèque : fiche partagée visible, avec l’avertissement « pas des textes officiels »', /pas des textes officiels/.test(await texte()) && /Séance 1 : test VMA/.test(await texte()));
+await clic(`[data-bcopier="${await page.evaluate(() => __DB.fiches[0].id)}"]`); await w(500);
+ok('bibliothèque : fiche copiée dans mes fiches', await page.evaluate(() => __DB.fiches.length === 2 && __DB.fiches[1].partagee === false));
+// Programmes officiels
+await page.$eval('[data-psub="programmes"]', b => b.click()); await w(500);
+ok('programmes officiels : alertes et textes par niveau avec la source', /Pas encore de progression/.test(await texte()) && /BO n° 22 du 28-5-2026/.test(await texte()) && /rentrées 2016 à 2026/.test(await texte()) && (await page.$$('[data-mdisc]')).length === 2);
+await page.$eval('#pr-ref', i => { i.value = 'Progression commune EPS'; }); await clic('#pr-ajout'); await w(500);
+ok('programmes officiels : un repère ajouté par la direction est « non officiel »', await page.evaluate(() => { const p = __DB.programmes_officiels.find(x => x.reference === 'Progression commune EPS'); return p && p.officiel === false && /non officiel/.test(document.querySelector('#vue').innerText); }));
+// Rôle professeur
+await page.evaluate(id => { __DB.__droits = { admin: false, classes_pp: [], enseignements: [id] }; __LC.N.pret = false; __LC.P.sub = 'progression'; }, ensP);
+await onglet('appel'); await onglet('pedagogie'); await w(700);
+ok('rôle prof : ses classes seulement, pas d’onglet Validation, il peut modifier sa progression', await page.evaluate(() => !document.querySelector('[data-psub="validation"]') && document.querySelectorAll('#p-ens option').length === 1 && !!document.querySelector('#s-nouvelle')));
+await page.evaluate(() => { __DB.__droits = null; __LC.N.pret = false; __LC.P.sub = 'progression'; __DB.cours.splice(0, __DB.cours.length, ...__DB.cours.filter(c => !String(c.id).startsWith('cp-'))); });
 await onglet('appel');
 
 // --- Étape 5 : conseil de classe (pilotage + écran projeté) ---
