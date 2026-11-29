@@ -29,6 +29,7 @@ await db.exec(readFileSync(new URL('../migrations/0014_conseil_de_classe.sql', i
 await db.exec(readFileSync(new URL('../migrations/0015_photos_eleves.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0016_emploi_du_temps.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0017_edt_complements.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0019_semaines_ab_vacances.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -800,6 +801,11 @@ await test('semaines A/B : la semaine est comptée depuis le lundi de référenc
   await db.exec(`update parametres set valeur='"2027-01-04"' where cle='edt_semaine_a'; insert into fermetures(debut, fin, motif) values ('2027-01-11', '2027-01-15', 'Vacances test')`);
   const r = await db.query(`select edt_semaine_de('2027-01-06') a, edt_semaine_de('2027-01-12') v, edt_semaine_de('2027-01-18') b, edt_semaine_de('2027-01-25') c`);
   const x = r.rows[0]; return x.a === 'A' && x.b === 'B' && x.c === 'A'; });
+await test('semaines A/B : réglage du directeur — si les vacances comptent, la semaine de vacances prend son tour', async () => {
+  await db.exec(`update parametres set valeur='true' where cle='edt_semaines_ab_vacances'`);
+  const r = await db.query(`select edt_semaine_de('2027-01-12') v, edt_semaine_de('2027-01-18') b, edt_semaine_de('2027-01-25') c`);
+  await db.exec(`update parametres set valeur='false' where cle='edt_semaines_ab_vacances'`);
+  const x = r.rows[0]; return x.v === 'B' && x.b === 'A' && x.c === 'B'; });
 await test('semaines A/B : la publication ne crée les cours « semaine A » que les semaines A', async () => {
   const a = await enr('dir', edtV, [sea(ensEps, L8, { semaine: 'A' }), sea(ensMath, L8, { semaine: 'B' })]);
   const r = await as('dir', `select publier_edt('${edtV}', '2027-01-04', '2027-01-29') n`);

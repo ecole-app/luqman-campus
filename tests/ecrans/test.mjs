@@ -483,6 +483,10 @@ ok('contraintes : durée de séance modifiée (2 h)', await page.evaluate(id => 
 await page.select('#r-type', 'classe'); await w(300); await page.select('#r-jour', '1'); await page.$eval('#r-motif', i => { i.value = 'Sortie le lundi'; }); await clic('#r-ajout'); await w(500);
 ok('contraintes : indisponibilité obligatoire ajoutée (classe, lundi)', await page.evaluate(() => __DB.edt_regles.length === 1 && __DB.edt_regles[0].obligatoire === true && __DB.edt_regles[0].jour === 1 && /Sortie le lundi/.test(document.querySelector('#vue').innerText)));
 await page.$eval('#s-nom', i => { i.value = 'Gymnase'; }); await clic('#s-ajout'); await w(500);
+await page.$eval('#ab-ref', i => { i.value = '2026-09-02'; }); await clic('#ab-enreg'); await w(400);
+ok('semaines A/B : la semaine A doit commencer un lundi', /Choisis un lundi/.test(await texte()));
+await page.$eval('#ab-ref', i => { i.value = '2026-09-07'; }); await page.$eval('#ab-vac', c => c.click()); await clic('#ab-enreg'); await w(500);
+ok('semaines A/B : le directeur fixe la semaine A et choisit si les vacances comptent', await page.evaluate(() => { const p = k => __DB.parametres.find(x => x.cle === k).valeur; return p('edt_semaine_a') === '2026-09-07' && p('edt_semaines_ab_vacances') === true && document.querySelector('#ab-vac').checked; }));
 ok('contraintes : salle ajoutée', await page.evaluate(() => __DB.salles.some(x => x.nom === 'Gymnase')));
 // Régénérer en gardant la séance verrouillée : la règle du lundi est respectée
 await page.$eval('[data-esub="generer"]', b => b.click()); await w(400);

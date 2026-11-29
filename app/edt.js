@@ -70,6 +70,8 @@
     if (!E.defautFait) { E.defautFait = true; if (!estAdm() && moi() && E.D.professeurs.some(p => p.id === moi())) { E.vue = 'prof'; E.cibleId = moi(); } }  // « Mon emploi du temps »
     if (!listeCibles().some(([id]) => id === E.cibleId)) E.cibleId = (listeCibles()[0] || [])[0] || '';
     if (E.sub === 'semaine') await chargerSemaine();
+    if (E.sub === 'contraintes') { const pr = await sb.from('parametres').select('cle,valeur').in('cle', ['edt_semaine_a', 'edt_semaines_ab_vacances']);
+      const v = k => ((pr.data || []).find(x => x.cle === k) || {}).valeur; E.ab = { ref: v('edt_semaine_a') || '', vac: v('edt_semaines_ab_vacances') === true || v('edt_semaines_ab_vacances') === 'true' }; }
     if (E.sel && !(V() && V().seances.some(s => s.id === E.sel))) { E.sel = ''; E.libres = []; }
     E.conflits = [];
     if (V() && E.sub === 'grille') { const c = await sb.rpc('controler_edt', { p_version: E.versionId }); if (!c.error) E.conflits = c.data || []; }
@@ -172,7 +174,12 @@
       <h3 style="margin-top:16px">Grille horaire</h3>
       <div class="barre" style="align-items:flex-start">${[...new Set(cr.map(c => c.jour))].map(j => `<div class="petit"><strong>${JOURS[j]}</strong><br>${cr.filter(c => c.jour === j).map(c => `${c.debut}–${c.fin} <button class="b danger" data-cr-suppr="${c.id}" title="Retirer">×</button>`).join('<br>')}</div>`).join('')}</div>
       <div class="barre"><select id="g-jour">${[1, 2, 3, 4, 5, 6].map(j => opt(j, JOURS[j])).join('')}</select><input id="g-debut" type="time" value="16:35"><input id="g-fin" type="time" value="17:30"><button class="b sec" id="g-ajout">Ajouter le créneau</button></div>
-      <div class="barre"><label class="petit">Maximum d’heures d’une même matière par jour (classe) <input id="e-maxj" type="number" min="1" max="6" value="${D().max_matiere_jour}" style="width:64px"></label></div>`;
+      <div class="barre"><label class="petit">Maximum d’heures d’une même matière par jour (classe) <input id="e-maxj" type="number" min="1" max="6" value="${D().max_matiere_jour}" style="width:64px"></label></div>
+      <h3 style="margin-top:16px">Semaines A/B</h3>
+      <div class="barre"><label class="petit">Lundi d’une semaine A <input type="date" id="ab-ref" value="${esc((E.ab && typeof E.ab.ref === 'string' && E.ab.ref !== 'null') ? E.ab.ref : '')}"></label>
+        <label class="petit"><input type="checkbox" id="ab-vac" ${E.ab && E.ab.vac ? 'checked' : ''}> Les semaines de vacances comptent dans l’alternance</label>
+        <button class="b sec" id="ab-enreg">Enregistrer</button></div>
+      <p class="petit doux">Vide : la première semaine de l’année scolaire est une semaine A. Si les vacances ne comptent pas, la semaine qui suit les vacances reprend l’alternance là où elle s’était arrêtée. Cette semaine : ${esc(D().semaine_courante || 'A')}.</p>`;
   }
   function vuePublier() {
     const v = V(), an = D().annee || {}, auj = new Date().toISOString().slice(0, 10);
@@ -352,6 +359,11 @@
     document.querySelectorAll('[data-cr-suppr]').forEach(b => b.onclick = async () => { const r = await sb.from('creneaux').delete().eq('id', b.dataset.crSuppr); dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Créneau retiré (les séances qui y étaient sont retirées des brouillons).'); recharger(); });
     const mj = $('#e-maxj'); if (mj) mj.onchange = async () => { const v = Number(mj.value); if (!(v >= 1 && v <= 6)) { dire('err', 'Entre 1 et 6.'); return refaire(); }
       const r = await sb.from('parametres').update({ valeur: v }).eq('cle', 'edt_max_matiere_jour'); dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Réglage enregistré.'); recharger(); };
+    const abe = $('#ab-enreg'); if (abe) abe.onclick = async () => {
+      const ref = $('#ab-ref').value, d = ref ? new Date(ref + 'T12:00:00') : null;
+      if (d && d.getDay() !== 1) { dire('err', 'Choisis un lundi pour la semaine A.'); return refaire(); }
+      const rs = await Promise.all([sb.from('parametres').update({ valeur: ref || null }).eq('cle', 'edt_semaine_a'), sb.from('parametres').update({ valeur: $('#ab-vac').checked }).eq('cle', 'edt_semaines_ab_vacances')]);
+      const e = rs.find(r => r.error); dire(e ? 'err' : 'ok', e ? erreur(e.error) : 'Réglage des semaines A/B enregistré (il s’applique aux prochaines publications).'); recharger(); };
     // Publier
     const pdu = $('#p-du'); if (pdu) pdu.onchange = () => { E.pubDu = pdu.value; };
     const pau = $('#p-au'); if (pau) pau.onchange = () => { E.pubAu = pau.value; };
