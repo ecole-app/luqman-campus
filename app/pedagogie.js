@@ -7,7 +7,7 @@
   const { LOAD, insererOnglet } = window.LCVS;
   const { refaire, estReseau } = window.LCVS.outils;
   const O = window.LCVS.notesOutils, N = O.N, { opt } = O;
-  const P = { sub: 'progression', ensId: '', D: null, err: '', editSeq: null, editFiche: null, biblio: null, programmes: null, alertes: [], soumises: [], apercu: null, apercuEleve: '', confirmer: '' };
+  const P = { sub: 'progression', ensId: '', D: null, err: '', editSeq: null, editFiche: null, biblio: null, programmes: null, alertes: [], soumises: [], apercu: null, apercuEleve: '', confirmer: '', suiviOuvert: '', suivi: null, veille: null, lundi: '', filtreClasse: '', seulementMes: false, devoirs: null, fichiersBiblio: [] };
   window.__LC.P = P;
   const DISC = { FR: 'Français', MA: 'Mathématiques', LVE: 'Langues vivantes étrangères', LVR: 'Langues vivantes régionales', EMC: 'Enseignement moral et civique', HG: 'Histoire-géographie',
     EPS: 'Éducation physique et sportive', SCT: 'Sciences et technologie (6e)', SVT: 'SVT', PC: 'Physique-chimie', TECH: 'Technologie', AP: 'Arts plastiques', EM: 'Éducation musicale',
@@ -28,6 +28,11 @@
     .pg-cours { border-bottom:1px solid var(--filet); padding:10px 0; } .pg-cours textarea { min-height:54px; font-family:inherit; font-size:14px; }
     .pg-cours.futur { background:#fbfaf6; } .pg-cours h4 { margin:0 0 6px; font-size:14px; }
     .pg-alerte { font-size:13px; padding:4px 0; } .pg-alerte.grave { color:var(--rouge); font-weight:700; } .pg-alerte.attention { color:#8a6100; }
+    .pg-evals { font-size:13px; margin-top:4px; } .pg-evals button { padding:0 6px; margin-left:2px; }
+    .pg-suivi { font-size:13px; margin-top:6px; color:var(--doux); } .pg-suivi table { margin-top:6px; }
+    .pg-fichiers { font-size:13px; margin-top:4px; } .pg-fichiers .ligne { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:2px 0; }
+    .pg-carte-classe { border:1px solid var(--filet); border-radius:12px; padding:10px 12px; margin-bottom:10px; background:#fff; } .pg-carte-classe h4 { margin:0 0 6px; }
+    .pg-dev { border-top:1px solid var(--filet); padding:6px 0; font-size:14px; } .pg-dev .petit { color:var(--doux); } .pg-charge { color:#8a6100; font-weight:700; font-size:13px; }
     .pg-eleve { background:#fff; border:2px solid var(--sarcelle); border-radius:14px; padding:12px; margin-top:10px; }
   `;
   document.head.appendChild(css);
@@ -43,6 +48,23 @@
   const lignesDocs = docs => (docs || []).map(d => `${d.titre || ''} | ${d.url}`).join('\n');
   const lireDocs = t => String(t || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.lastIndexOf('|'); return i >= 0 ? { titre: l.slice(0, i).trim(), url: l.slice(i + 1).trim() } : { titre: '', url: l }; });
   const lienDocs = docs => (docs || []).map(d => `<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.titre || d.url)}</a>`).join(' · ');
+  const TYPES_FICHIERS = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', odt: 'application/vnd.oasis.opendocument.text',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation' };
+  const TAILLE_MAX = 1500000, FICHIERS_MAX = 5;
+  const taille = o => o >= 1e6 ? (o / 1e6).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(o / 1000)) + ' Ko';
+  const lundiDe = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const decaler = (isoJour, n) => { const x = new Date(isoJour + 'T12:00:00'); x.setDate(x.getDate() + n); return iso(x); };
+  const lireFichier = f => new Promise((ok, ko) => { const r = new FileReader(); r.onerror = () => ko(new Error('Lecture du fichier impossible.')); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.readAsDataURL(f); });
+  async function telecharger(id) {
+    const r = await sb.from('fiches_fichiers').select('nom,type_mime,contenu').eq('id', id).maybeSingle();
+    if (r.error || !r.data) return dire('err', erreur(r.error || { message: 'Fichier introuvable.' }));
+    const bin = atob(r.data.contenu), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([oct], { type: r.data.type_mime })); a.download = r.data.nom; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  const lienFichiers = fl => (fl || []).map(x => `<a href="#" data-dlfichier="${x.id}">📎 ${esc(x.nom)}</a> <span class="doux">(${taille(x.taille)})</span>`).join(' · ');
+  const jourLong = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const refProg = p => p ? `${esc(p.libelle)} — <strong>${esc(p.reference)}</strong>${p.officiel ? '' : ' <span class="pg-tag att">non officiel</span>'}` : '';
 
   // ---------- Chargements ----------
@@ -52,9 +74,19 @@
     const al = await sb.rpc('alertes_programmes', {});
     if (al.error && /alertes_programmes|function/.test(al.error.message)) { P.err = 'L’espace pédagogique n’est pas encore installé (migration 0018).'; return; }
     P.alertes = al.error ? [] : (al.data || []);
+    const vl = await sb.rpc('veille_programmes', {}); P.veille = vl.error ? null : vl.data;
     if (P.sub === 'bibliotheque') {
       const [f, m] = await Promise.all([sb.from('fiches').select('*').eq('partagee', true).order('created_at', { ascending: false }), sb.from('modeles_evaluation').select('*').eq('partage', true).order('created_at', { ascending: false })]);
-      P.biblio = { fiches: f.data || [], modeles: m.error ? [] : (m.data || []) }; return;
+      P.biblio = { fiches: f.data || [], modeles: m.error ? [] : (m.data || []) };
+      const ids = P.biblio.fiches.map(x => x.id);
+      const ff = ids.length ? await sb.from('fiches_fichiers').select('id,fiche_id,nom,taille').in('fiche_id', ids) : { data: [] };
+      P.fichiersBiblio = ff.error ? [] : (ff.data || []); return;
+    }
+    if (P.sub === 'devoirs') {
+      if (!P.lundi) P.lundi = iso(lundiDe(new Date()));
+      const r = await sb.rpc('devoirs_semaine', { p_du: P.lundi, p_au: decaler(P.lundi, 6), p_classe: P.filtreClasse || null });
+      if (r.error) { P.err = erreur(r.error); return; }
+      P.devoirs = r.data; return;
     }
     if (P.sub === 'programmes') { const [r, m] = await Promise.all([sb.from('programmes_officiels').select('*').order('niveau').order('discipline').order('rentree_debut'), sb.from('matieres').select('id,nom,discipline').order('nom')]); P.programmes = r.data || []; P.matieres = m.data || []; return; }
     if (P.sub === 'validation') {
@@ -65,25 +97,29 @@
     const r = await sb.rpc('donnees_pedagogie', { p_ens: P.ensId });
     if (r.error) { P.err = erreur(r.error); return; }
     P.D = r.data;
+    P.suivi = null;
+    if (P.suiviOuvert && P.sub === 'cahier') { const sv = await sb.rpc('suivi_cahier_cours', { p_cours: P.suiviOuvert }); P.suivi = sv.error ? null : sv.data; }
   }
   const recharger = async () => { try { await chargerPeda(); } catch (e) { dire('err', String(e.message || e)); } refaire(); };
 
   // ---------- Vues ----------
   function vuePeda() {
-    const onglets = [['progression', 'Progression'], ['fiches', 'Fiches de préparation'], ['cahier', 'Cahier de textes'], ['bibliotheque', 'Bibliothèque'], ['programmes', 'Programmes officiels'],
+    const onglets = [['progression', 'Progression'], ['fiches', 'Fiches de préparation'], ['cahier', 'Cahier de textes'], ['devoirs', 'Devoirs de la semaine'], ['bibliotheque', 'Bibliothèque'], ['programmes', 'Programmes officiels'],
       ...(estAdm() ? [['validation', 'Validation']] : [])];
     const nav = `<div class="sousnav">${onglets.map(([k, l]) => `<button data-psub="${k}" class="${P.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     const titre = `<h2>Espace pédagogique</h2>`;
     if (P.err) return `${msg()}<div class="carte">${titre}${nav}<div class="msg err">${esc(P.err)}</div></div>`;
-    if (['bibliotheque', 'programmes', 'validation'].includes(P.sub)) {
-      const corps = P.sub === 'bibliotheque' ? vueBiblio() : P.sub === 'programmes' ? vueProgrammes() : vueValidation();
-      return `${msg()}<div class="carte">${titre}${nav}${corps}</div>`;
+    const rappel = estAdm() && P.veille && P.veille.a_faire && P.sub !== 'programmes'
+      ? `<div class="pg-prog alerte">🗓 <strong>Contrôle annuel des programmes à faire</strong> avant la rentrée (dernière vérification : ${P.veille.derniere ? jour(P.veille.derniere) : 'jamais'}). <a href="#" id="p-veille-go">Ouvrir « Programmes officiels »</a></div>` : '';
+    if (['bibliotheque', 'programmes', 'validation', 'devoirs'].includes(P.sub)) {
+      const corps = P.sub === 'bibliotheque' ? vueBiblio() : P.sub === 'programmes' ? vueProgrammes() : P.sub === 'devoirs' ? vueDevoirs() : vueValidation();
+      return `${msg()}<div class="carte">${titre}${nav}${rappel}${corps}</div>`;
     }
     if (!mesEns().length) return `${msg()}<div class="carte">${titre}${nav}<p class="doux">Aucune classe ne t’est attribuée pour l’instant (onglet « Matières et coefficients »).</p></div>`;
     const sel = `<div class="barre"><select id="p-ens">${mesEns().map(e => opt(e.id, nomEns(e), e.id === P.ensId)).join('')}</select></div>`;
     if (!D()) return `${msg()}<div class="carte">${titre}${nav}${sel}<p class="doux">Chargement…</p></div>`;
     const corps = P.sub === 'fiches' ? vueFiches() : P.sub === 'cahier' ? vueCahier() : vueProgression();
-    return `${msg()}<div class="carte">${titre}${nav}${sel}${bandeauProgramme()}${corps}</div>`;
+    return `${msg()}<div class="carte">${titre}${nav}${sel}${rappel}${bandeauProgramme()}${corps}</div>`;
   }
   function bandeauProgramme() {
     const d = D(), p = d.programme, nx = d.prochain;
@@ -92,6 +128,11 @@
     return `<div class="pg-prog">📘 <strong>Programme en vigueur</strong> (rentrée ${d.rentree}, ${esc(d.enseignement.niveau)}) : ${refProg(p)}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">texte officiel ↗</a>` : ''}
       ${p.note ? `<br><span class="petit">${esc(p.note)}</span>` : ''}${p.verifie_le ? `<br><span class="petit doux">Référence vérifiée sur éduscol / le BO le ${jour(p.verifie_le)}.</span>` : ''}
       ${nx ? `<br><strong>⚠ À la rentrée ${nx.rentree_debut} :</strong> ${refProg(nx)} — prévoir l’adaptation de la progression.` : ''}</div>`;
+  }
+  function evalsSeq(s, ed) {
+    const evs = D().evaluations || [], liees = evs.filter(e => e.sequence_id === s.id), libres = evs.filter(e => !e.sequence_id);
+    return `<div class="pg-evals">📝 <strong>Évaluations</strong> : ${liees.map(e => `<span data-evlie="${e.id}">${esc(e.titre)} <span class="doux">(${jour(e.date_eval)})</span>${ed ? `<button class="b sec" data-edetache="${e.id}" title="Détacher de la séquence">×</button>` : ''}</span>`).join(' · ') || '<span class="doux">aucune</span>'}
+      ${ed && libres.length ? `<select data-erattache="${s.id}">${opt('', 'Rattacher une évaluation…')}${libres.map(e => opt(e.id, `${e.titre} (${jour(e.date_eval)})`)).join('')}</select>` : ''}</div>`;
   }
   function vueProgression() {
     const d = D(), ed = d.enseignement.peut_editer, seqs = d.sequences, compDe = ids => (ids || []).map(id => (d.competences.find(k => k.id === id) || {}).code).filter(Boolean).join(', ');
@@ -113,13 +154,21 @@
         <div class="petit">${s.date_debut ? `Du ${jour(s.date_debut)}${s.date_fin ? ' au ' + jour(s.date_fin) : ''}` : 'Dates à préciser'}${s.nb_seances ? ` · ${s.nb_seances} séances` : ''}${compDe(s.competences) ? ` · Socle : ${esc(compDe(s.competences))}` : ''}</div>
         ${s.partie_programme ? `<div class="petit">Programme : ${esc(s.partie_programme)}${s.programme_id ? ` (${esc((d.programmes.find(p => p.id === s.programme_id) || {}).reference || 'texte retiré')})` : ''}</div>` : ''}
         ${s.objectifs ? `<div style="font-size:14px;margin-top:4px">${esc(s.objectifs)}</div>` : ''}
+        ${evalsSeq(s, ed)}
         ${s.commentaire_direction ? `<div class="msg ${s.statut === 'a_revoir' ? 'err' : 'info'}" style="margin:6px 0 0">Direction : ${esc(s.commentaire_direction)}</div>` : ''}
         ${ed ? `<div class="barre" style="margin:6px 0 0"><button class="b sec" data-sedit="${s.id}">✏️ Modifier</button><button class="b sec" data-shaut="${s.id}" ${i === 0 ? 'disabled' : ''}>↑</button><button class="b sec" data-sbas="${s.id}" ${i === seqs.length - 1 ? 'disabled' : ''}>↓</button>
           <button class="b danger" data-ssuppr="${s.id}">${P.confirmer === s.id ? 'Confirmer' : 'Supprimer'}</button></div>` : ''}</div>`).join('') || '<p class="doux">Pas encore de séquence.</p>'}
+      ${(() => { const n = (d.evaluations || []).filter(e => !e.sequence_id).length; return n ? `<p class="petit">${n} évaluation${n > 1 ? 's' : ''} de cette classe n’${n > 1 ? 'ont' : 'a'} pas de séquence.</p>` : ''; })()}
       <p class="petit doux">Une séquence validée puis modifiée repasse en brouillon : il faudra la soumettre à nouveau.</p>`;
   }
   function vueFiches() {
     const d = D(), ed = d.enseignement.peut_editer, f = P.editFiche && P.editFiche !== 'new' ? d.fiches.find(x => x.id === P.editFiche) : null;
+    const fichiersForm = fi => !fi ? '<p class="petit doux">Pour joindre des fichiers, enregistre d’abord la fiche, puis modifie-la.</p>'
+      : `<div class="pg-fichiers"><strong>Fichiers joints</strong> <span class="doux">(PDF, image, Word, Excel, PowerPoint, LibreOffice ou texte · ${taille(TAILLE_MAX)} au plus · ${FICHIERS_MAX} par fiche)</span>
+        ${(fi.fichiers || []).map(x => `<div class="ligne">📎 ${esc(x.nom)} <span class="doux">(${taille(x.taille)})</span>
+          <label><input type="checkbox" data-fpour="${x.id}" ${x.pour_eleves ? 'checked' : ''}> visible par les élèves (si la fiche est reliée au cahier de textes)</label>
+          <button class="b danger" data-fsupprfichier="${x.id}">${P.confirmer === x.id ? 'Confirmer' : 'Retirer'}</button></div>`).join('')}
+        ${(fi.fichiers || []).length < FICHIERS_MAX ? '<input type="file" id="f-fichier" accept=".pdf,.png,.jpg,.jpeg,.txt,.docx,.xlsx,.pptx,.odt,.ods,.odp">' : '<span class="doux">Nombre maximum de fichiers atteint.</span>'}</div>`;
     const formF = v0 => { const v = P.brouillonFiche || v0; return `<div class="pg-form"><h3>${v.id ? 'Modifier la fiche' : 'Nouvelle fiche de préparation'}</h3>
       <label class="petit">Titre</label><input id="f-titre" maxlength="160" value="${esc(v.titre || '')}">
       <div class="barre"><label class="petit">Séquence <select id="f-seq">${opt('', '— aucune —', !v.sequence_id)}${d.sequences.map(s => opt(s.id, s.titre, s.id === v.sequence_id)).join('')}</select></label>
@@ -128,6 +177,7 @@
       <label class="petit">Déroulé</label><textarea id="f-der" maxlength="8000" style="min-height:120px">${esc(v.deroule || '')}</textarea>
       <label class="petit">Matériel</label><input id="f-mat" maxlength="1000" value="${esc(v.materiel || '')}">
       <label class="petit">Documents (un par ligne : « titre | https://… »)</label><textarea id="f-docs">${esc(lignesDocs(v.documents))}</textarea>
+      ${fichiersForm(f)}
       <label class="petit"><input type="checkbox" id="f-part" ${v.partagee ? 'checked' : ''}> Partager dans la bibliothèque des professeurs</label>
       <div class="barre" style="margin-top:8px"><button class="b" id="f-enreg">Enregistrer</button><button class="b sec" id="f-annul">Annuler</button></div></div>`; };
     const futurs = d.cours.filter(c => new Date(c.fin) > Date.now() && !c.annule);
@@ -135,16 +185,24 @@
       ${P.editFiche === 'new' ? formF({}) : f ? formF(f) : ''}
       ${d.fiches.map(x => `<div class="pg-seq"><h4>${esc(x.titre)}${x.partagee ? '<span class="pg-tag ok">Partagée</span>' : ''}</h4>
         <div class="petit">${x.duree_min ? x.duree_min + ' min · ' : ''}${esc((d.sequences.find(s => s.id === x.sequence_id) || {}).titre || 'hors séquence')}${x.auteur_nom ? ' · ' + esc(x.auteur_nom) : ''}</div>
-        ${x.objectifs ? `<div style="font-size:14px">${esc(x.objectifs)}</div>` : ''}${(x.documents || []).length ? `<div class="petit">${lienDocs(x.documents)}</div>` : ''}
+        ${x.objectifs ? `<div style="font-size:14px">${esc(x.objectifs)}</div>` : ''}${(x.documents || []).length ? `<div class="petit">${lienDocs(x.documents)}</div>` : ''}${(x.fichiers || []).length ? `<div class="petit">${lienFichiers(x.fichiers)}${x.fichiers.some(z => z.pour_eleves) ? ' · <span class="pg-tag ok">pour les élèves</span>' : ''}</div>` : ''}
         ${ed ? `<div class="barre" style="margin:6px 0 0"><button class="b sec" data-fedit="${x.id}">✏️ Modifier</button>
           ${futurs.length ? `<select data-fcours="${x.id}">${opt('', 'Utiliser pour un cours…')}${futurs.map(c => opt(c.id, quand(c.debut))).join('')}</select>` : ''}
           <button class="b danger" data-fsuppr="${x.id}">${P.confirmer === x.id ? 'Confirmer' : 'Supprimer'}</button></div>` : ''}</div>`).join('') || '<p class="doux">Pas encore de fiche.</p>'}`;
+  }
+  function suiviCours(c, ct, peut) {
+    const sv = c.suivi || { total: 0, vus: 0, faits: 0 }, ouvert = P.suiviOuvert === c.id;
+    return `<div class="pg-suivi">👁 ${sv.vus}/${sv.total} ont vu · ✅ ${sv.faits}/${sv.total} ont fait <button class="b sec" data-csuivi="${c.id}">${ouvert ? 'Masquer' : 'Détail'}</button>
+      ${ouvert ? (P.suivi ? `<div class="tablewrap"><table><thead><tr><th>Élève</th><th>A vu</th><th>A fait</th></tr></thead><tbody>${P.suivi.map(x => `<tr><td>${esc(x.nom)} ${esc(x.prenom)}</td>
+        <td>${peut ? `<input type="checkbox" data-svu="${c.id}|${x.eleve_id}" ${x.vu_le ? 'checked' : ''}>` : (x.vu_le ? '✔' : '')}</td><td>${peut ? `<input type="checkbox" data-sfait="${c.id}|${x.eleve_id}" ${x.fait_le ? 'checked' : ''}>` : (x.fait_le ? '✔' : '')}</td></tr>`).join('')}</tbody></table></div>
+        <p class="petit doux">L’élève coche lui-même dans son espace (bientôt ouvert) ; tu peux aussi cocher pour lui, par exemple quand tu vois son exercice en classe.</p>` : '<p class="doux">Chargement…</p>') : ''}</div>`;
   }
   function vueCahier() {
     const d = D(), maintenant = Date.now();
     const lignes = d.cours.map(c => { const ct = c.cahier || {}, fini = new Date(c.fin) <= maintenant, peut = d.enseignement.peut_editer;
       return `<div class="pg-cours ${fini ? '' : 'futur'}"><h4>${esc(quand(c.debut))}${c.annule ? ' <span class="pg-tag err">Annulé</span>' : ''}
           <span class="pg-tag ${fini && ct.id ? 'ok' : ''}">${ct.id ? (fini ? 'Visible par les élèves' : `Visible à ${new Date(c.fin).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })}`) : 'Rien de saisi'}</span></h4>
+        ${ct.id ? suiviCours(c, ct, peut) : ''}
         ${peut ? `<textarea data-ccontenu="${c.id}" maxlength="4000" placeholder="Contenu de la séance">${esc(ct.contenu || '')}</textarea>
           <textarea data-cdevoirs="${c.id}" maxlength="2000" placeholder="Devoirs à faire" style="margin-top:6px">${esc(ct.devoirs || '')}</textarea>
           <div class="barre" style="margin-top:6px"><label class="petit">Pour le <input type="date" data-cpour="${c.id}" value="${esc(ct.devoirs_pour || '')}"></label><button class="b sec" data-cenreg="${c.id}">Enregistrer</button></div>`
@@ -154,7 +212,8 @@
       ${lignes || '<p class="doux">Aucun cours dans les 3 semaines passées ou les 4 à venir (l’emploi du temps est-il publié ?).</p>'}
       <div class="barre" style="margin-top:12px"><select id="c-eleve">${els.map(e => opt(e.id, e.nom + ' ' + e.prenom, e.id === P.apercuEleve)).join('')}</select><button class="b sec" id="c-apercu">👀 Voir comme cet élève</button></div>
       ${P.apercu ? `<div class="pg-eleve"><strong>Ce que voit l’élève (7 derniers jours et 7 prochains)</strong>${P.apercu.length ? P.apercu.map(x => `<div class="pg-cours"><h4>${esc(quand(x.debut))} · ${esc(x.matiere)}</h4>
-        ${x.contenu ? `<div>${esc(x.contenu)}</div>` : ''}${x.devoirs ? `<div><strong>À faire${x.devoirs_pour ? ' pour le ' + jour(x.devoirs_pour) : ''} :</strong> ${esc(x.devoirs)}</div>` : ''}${(x.documents || []).length ? `<div class="petit">${lienDocs(x.documents)}</div>` : ''}</div>`).join('') : '<p class="doux">Rien de visible pour l’instant.</p>'}</div>` : ''}`;
+        ${x.contenu ? `<div>${esc(x.contenu)}</div>` : ''}${x.devoirs ? `<div><strong>À faire${x.devoirs_pour ? ' pour le ' + jour(x.devoirs_pour) : ''} :</strong> ${esc(x.devoirs)}</div>` : ''}${(x.documents || []).length ? `<div class="petit">${lienDocs(x.documents)}</div>` : ''}${(x.fichiers || []).length ? `<div class="petit">${lienFichiers(x.fichiers)}</div>` : ''}
+        <div class="petit">${x.fait_le ? '✅ Fait' : x.vu_le ? '👁 Vu' : 'Pas encore marqué par l’élève'}</div></div>`).join('') : '<p class="doux">Rien de visible pour l’instant.</p>'}</div>` : ''}`;
   }
   function vueBiblio() {
     const b = P.biblio; if (!b) return '<p class="doux">Chargement…</p>';
@@ -163,7 +222,7 @@
       <h3>Fiches de préparation (${b.fiches.length})</h3>
       ${b.fiches.map(f => `<div class="pg-seq"><h4>${esc(f.titre)}</h4><div class="petit">${esc(nomMatiere(f.matiere_id) || '')}${f.niveau ? ' · ' + esc(f.niveau) : ''}${f.duree_min ? ' · ' + f.duree_min + ' min' : ''}${f.auteur_nom ? ' · ' + esc(f.auteur_nom) : ''}</div>
         ${f.objectifs ? `<div style="font-size:14px">${esc(f.objectifs)}</div>` : ''}${f.deroule ? `<details><summary class="petit">Déroulé</summary><div style="white-space:pre-wrap;font-size:14px">${esc(f.deroule)}</div></details>` : ''}
-        ${(f.documents || []).length ? `<div class="petit">${lienDocs(f.documents)}</div>` : ''}
+        ${(f.documents || []).length ? `<div class="petit">${lienDocs(f.documents)}</div>` : ''}${lienFichiers(P.fichiersBiblio.filter(z => z.fiche_id === f.id)) ? `<div class="petit">${lienFichiers(P.fichiersBiblio.filter(z => z.fiche_id === f.id))}</div>` : ''}
         ${ens.length ? `<div class="barre" style="margin:6px 0 0"><select data-bens="${f.id}">${ens.map(e => opt(e.id, nomEns(e))).join('')}</select><button class="b sec" data-bcopier="${f.id}">Copier dans mes fiches</button></div>` : ''}</div>`).join('') || '<p class="doux">Aucune fiche partagée pour l’instant.</p>'}
       <h3 style="margin-top:14px">Modèles d’évaluation (${b.modeles.length})</h3>
       ${b.modeles.map(m => `<div class="pg-seq"><h4>${esc(m.titre)}</h4><div class="petit">${esc(nomMatiere(m.matiere_id) || '')}${m.niveau ? ' · ' + esc(m.niveau) : ''} · sur ${m.bareme}${(m.competences_codes || []).length ? ' · ' + esc(m.competences_codes.join(', ')) : ''}</div>${m.description ? `<div style="font-size:14px">${esc(m.description)}</div>` : ''}<p class="petit doux">À utiliser depuis Notes › Bibliothèque.</p></div>`).join('') || '<p class="doux">Aucun modèle partagé.</p>'}`;
@@ -172,7 +231,13 @@
     const l = P.programmes; if (!l) return '<p class="doux">Chargement…</p>';
     const alertes = P.alertes;
     const niveaux = ['6e', '5e', '4e', '3e'];
-    return `${alertes.length ? `<h3>À surveiller (${alertes.length})</h3>${alertes.map(a => `<div class="pg-alerte ${a.gravite}">${a.gravite === 'grave' ? '⛔' : a.gravite === 'attention' ? '⚠' : 'ℹ'} ${esc(a.classe)} · ${esc(a.matiere)} : ${esc(a.message)}</div>`).join('')}` : '<p class="msg ok">Aucune alerte sur les programmes.</p>'}
+    const v = P.veille;
+    const controle = !v ? '' : `<div class="pg-prog ${v.a_faire ? 'alerte' : ''}"><strong>🗓 Contrôle annuel des programmes</strong> — dernière vérification : ${v.derniere ? jour(v.derniere) : 'jamais'}.
+      ${v.a_faire ? `<br><strong>À faire avant la rentrée</strong> (échéance : ${jour(v.echeance)}).` : `<br>Prochain contrôle à faire avant le ${jour(v.echeance)}.`}
+      <br><span class="petit">À contrôler : les tableaux « programmes applicables à la rentrée » d’éduscol (<a href="https://eduscol.education.gouv.fr/4356/enseigner-au-cycle-3" target="_blank" rel="noopener">cycle 3</a>, <a href="https://eduscol.education.gouv.fr/4362/enseigner-au-cycle-4" target="_blank" rel="noopener">cycle 4</a>) et les nouveaux arrêtés du <a href="https://www.education.gouv.fr/bo" target="_blank" rel="noopener">Bulletin officiel</a>. Si un texte change, il faut mettre à jour le référentiel (migration), puis enregistrer le contrôle.</span>
+      ${estAdm() ? `<div class="barre" style="margin-top:6px"><input id="v-remarque" maxlength="500" placeholder="Remarque (ex. rien de nouveau, ou ce qui a changé)" style="flex:1"><button class="b" id="v-enreg">J’ai fait le contrôle de cette année</button></div>` : ''}
+      ${(v.historique || []).length ? `<div class="petit doux" style="margin-top:6px">${v.historique.map(h => `${jour(h.fait_le)}${h.par ? ' · ' + esc(h.par) : ''}${h.remarque ? ' : ' + esc(h.remarque) : ''}`).join('<br>')}</div>` : ''}</div>`;
+    return `${controle}${alertes.length ? `<h3>À surveiller (${alertes.length})</h3>${alertes.map(a => `<div class="pg-alerte ${a.gravite}">${a.gravite === 'grave' ? '⛔' : a.gravite === 'attention' ? '⚠' : 'ℹ'} ${esc(a.classe)} · ${esc(a.matiere)} : ${esc(a.message)}</div>`).join('')}` : '<p class="msg ok">Aucune alerte sur les programmes.</p>'}
       ${estAdm() ? `<h3 style="margin-top:14px">Matières et programmes</h3><div class="barre">${(P.matieres || []).map(m => `<label class="petit">${esc(m.nom)} <select data-mdisc="${m.id}">${opt('', '— à relier —', !m.discipline)}${Object.entries(DISC).map(([k, v]) => opt(k, v, m.discipline === k)).join('')}</select></label>`).join('')}</div>
         <p class="petit doux">En 6e, SVT, physique-chimie et technologie relèvent automatiquement de « Sciences et technologie ».</p>` : ''}
       <h3 style="margin-top:14px">Textes de référence</h3>
@@ -185,6 +250,27 @@
         <select id="pr-disc">${Object.entries(DISC).map(([k, v]) => opt(k, v)).join('')}</select><select id="pr-niv">${niveaux.map(n => opt(n, n)).join('')}</select>
         <input id="pr-ref" placeholder="Référence (ex. progression commune du collège)"><input type="number" id="pr-deb" style="width:90px" value="${new Date().getFullYear()}" title="Rentrée de début"></div>
         <button class="b sec" id="pr-ajout">Ajouter</button></div>` : ''}`;
+  }
+  function vueDevoirs() {
+    const r = P.devoirs; if (!r) return '<p class="doux">Chargement…</p>';
+    const mes = x => !P.seulementMes || (N.droits.ens || []).includes(x.enseignement_id);
+    const dev = (r.devoirs || []).filter(mes), evs = (r.evaluations || []).filter(mes);
+    const classes = [...new Set(S.ens.map(e => e.classe_id))].sort((a, b) => nomClasse(a).localeCompare(nomClasse(b), 'fr'));
+    const parClasse = {}; dev.forEach(x => (parClasse[x.classe_id] = parClasse[x.classe_id] || { nom: x.classe, l: [] }).l.push({ t: 'd', jour: x.pour, x }));
+    evs.forEach(x => (parClasse[x.classe_id] = parClasse[x.classe_id] || { nom: x.classe, l: [] }).l.push({ t: 'e', jour: x.date_eval, x }));
+    const ids = Object.keys(parClasse).sort((a, b) => parClasse[a].nom.localeCompare(parClasse[b].nom, 'fr'));
+    const fin = decaler(P.lundi, 6);
+    const charge = c => { const j = {}; c.l.forEach(i => { const o = j[i.jour] = j[i.jour] || { e: 0, n: 0 }; o.n++; if (i.t === 'e') o.e++; });
+      return Object.entries(j).filter(([, o]) => o.e >= 2 || o.n >= 3).map(([k, o]) => `<div class="pg-charge">⚠ ${esc(jourLong(k))} : ${o.e >= 2 ? o.e + ' évaluations le même jour' : o.n + ' travaux à rendre le même jour'}</div>`).join(''); };
+    return `<div class="barre"><button class="b sec" id="d-prec">‹ Semaine précédente</button><strong>Du ${jour(P.lundi)} au ${jour(fin)}</strong><button class="b sec" id="d-suiv">Semaine suivante ›</button><button class="b sec" id="d-auj">Cette semaine</button></div>
+      <div class="barre"><select id="d-classe">${opt('', 'Toutes les classes', !P.filtreClasse)}${classes.map(c => opt(c, nomClasse(c), c === P.filtreClasse)).join('')}</select>
+        <label class="petit"><input type="checkbox" id="d-mes" ${P.seulementMes ? 'checked' : ''}> Seulement mes cours</label></div>
+      <p class="petit">${dev.length} devoir${dev.length > 1 ? 's' : ''} à rendre et ${evs.length} évaluation${evs.length > 1 ? 's' : ''} cette semaine. Un devoir sans date précisée est compté pour le jour du cours.</p>
+      ${ids.map(id => { const c = parClasse[id]; c.l.sort((a, b) => a.jour.localeCompare(b.jour));
+        return `<div class="pg-carte-classe"><h4>${esc(c.nom)}</h4>${charge(c)}${c.l.map(i => i.t === 'e'
+          ? `<div class="pg-dev">📝 <strong>${esc(jourLong(i.jour))}</strong> · ${esc(i.x.matiere)} : évaluation « ${esc(i.x.titre)} »${i.x.sequence ? `<span class="petit"> (séquence ${esc(i.x.sequence)})</span>` : ''}</div>`
+          : `<div class="pg-dev">📚 <strong>${esc(jourLong(i.jour))}</strong> · ${esc(i.x.matiere)}${i.x.professeur ? ` <span class="petit">(${esc(i.x.professeur)})</span>` : ''} : ${esc(i.x.devoirs)}${i.x.date_precisee ? '' : ' <span class="petit">(date non précisée)</span>'}
+            <div class="petit">Donné le ${esc(quand(i.x.debut))} · 👁 ${i.x.vus}/${i.x.total} ont vu · ✅ ${i.x.faits}/${i.x.total} ont fait</div></div>`).join('')}</div>`; }).join('') || '<p class="msg ok">Rien à rendre cette semaine pour cette sélection.</p>'}`;
   }
   function vueValidation() {
     const parEns = {}; P.soumises.forEach(s => { (parEns[s.enseignement_id] = parEns[s.enseignement_id] || []).push(s); });
@@ -201,6 +287,13 @@
     document.querySelectorAll('[data-psub]').forEach(b => b.onclick = () => { P.sub = b.dataset.psub; P.editSeq = P.editFiche = null; P.apercu = null; P.confirmer = ''; S.message = null; recharger(); });
     const se = $('#p-ens'); if (se) se.onchange = () => { P.ensId = se.value; P.editSeq = P.editFiche = null; P.apercu = null; recharger(); };
     const d = D();
+    document.querySelectorAll('[data-dlfichier]').forEach(a => a.onclick = e => { e.preventDefault(); telecharger(a.dataset.dlfichier); });
+    const vg = $('#p-veille-go'); if (vg) vg.onclick = e => { e.preventDefault(); P.sub = 'programmes'; recharger(); };
+    // Progression : évaluations rattachées
+    const rattacher = async (ev, seq) => { const r = await sb.from('evaluations').update({ sequence_id: seq || null }).eq('id', ev);
+      dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : seq ? 'Évaluation rattachée à la séquence.' : 'Évaluation détachée.'); recharger(); };
+    document.querySelectorAll('[data-erattache]').forEach(sel => sel.onchange = () => { if (sel.value) rattacher(sel.value, sel.dataset.erattache); });
+    document.querySelectorAll('[data-edetache]').forEach(b => b.onclick = () => rattacher(b.dataset.edetache, null));
     // Progression
     const ns = $('#s-nouvelle'); if (ns) ns.onclick = () => { P.editSeq = 'new'; P.brouillonSeq = null; refaire(); };
     document.querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => { P.editSeq = b.dataset.sedit; P.brouillonSeq = null; refaire(); });
@@ -240,6 +333,25 @@
       P.editFiche = null; P.brouillonFiche = null; dire('ok', v.partagee ? 'Fiche enregistrée et partagée dans la bibliothèque.' : 'Fiche enregistrée.'); recharger(); };
     document.querySelectorAll('[data-fsuppr]').forEach(b => b.onclick = async () => { if (P.confirmer !== b.dataset.fsuppr) { P.confirmer = b.dataset.fsuppr; return refaire(); } P.confirmer = '';
       const r = await sb.from('fiches').delete().eq('id', b.dataset.fsuppr); dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Fiche supprimée.'); recharger(); });
+    const lireFormFiche = () => ({ titre: $('#f-titre').value.trim(), sequence_id: $('#f-seq').value || null, duree_min: $('#f-duree').value ? Number($('#f-duree').value) : null, objectifs: $('#f-obj').value.trim() || null,
+      deroule: $('#f-der').value.trim() || null, materiel: $('#f-mat').value.trim() || null, documents: lireDocs($('#f-docs').value), partagee: $('#f-part').checked });
+    const ff = $('#f-fichier'); if (ff) ff.onchange = async () => {
+      const fiche = d.fiches.find(x => x.id === P.editFiche), file = ff.files[0]; if (!file || !fiche) return;
+      P.brouillonFiche = { ...fiche, ...lireFormFiche() };
+      const ext = (file.name.split('.').pop() || '').toLowerCase(), mime = TYPES_FICHIERS[ext];
+      const refuser = m => { dire('err', m); refaire(); };
+      if (!mime) return refuser('Ce type de fichier n’est pas accepté (PDF, image, Word, Excel, PowerPoint, LibreOffice ou texte).');
+      if (file.size > TAILLE_MAX) return refuser(`Ce fichier fait ${taille(file.size)} : ${taille(TAILLE_MAX)} au plus. Réduis-le ou mets un lien web à la place.`);
+      if ((fiche.fichiers || []).length >= FICHIERS_MAX) return refuser(`${FICHIERS_MAX} fichiers au plus par fiche.`);
+      let contenu; try { contenu = await lireFichier(file); } catch (e) { return refuser(e.message); }
+      const r = await sb.from('fiches_fichiers').insert({ fiche_id: fiche.id, nom: file.name, type_mime: mime, taille: file.size, contenu });
+      if (r.error) return refuser(erreur(r.error));
+      dire('ok', `Fichier « ${file.name} » joint à la fiche.`); recharger(); };
+    document.querySelectorAll('[data-fpour]').forEach(c => c.onchange = async () => { const fiche = d.fiches.find(x => x.id === P.editFiche); if (fiche) P.brouillonFiche = { ...fiche, ...lireFormFiche() };
+      const r = await sb.from('fiches_fichiers').update({ pour_eleves: c.checked }).eq('id', c.dataset.fpour); dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : c.checked ? 'Fichier visible par les élèves (si la fiche est reliée au cahier de textes).' : 'Fichier réservé aux professeurs.'); recharger(); });
+    document.querySelectorAll('[data-fsupprfichier]').forEach(b => b.onclick = async () => { const fiche = d.fiches.find(x => x.id === P.editFiche); if (fiche) P.brouillonFiche = { ...fiche, ...lireFormFiche() };
+      if (P.confirmer !== b.dataset.fsupprfichier) { P.confirmer = b.dataset.fsupprfichier; return refaire(); } P.confirmer = '';
+      const r = await sb.from('fiches_fichiers').delete().eq('id', b.dataset.fsupprfichier); dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Fichier retiré.'); recharger(); });
     document.querySelectorAll('[data-fcours]').forEach(s => s.onchange = async () => { if (!s.value) return; const f = d.fiches.find(x => x.id === s.dataset.fcours), c = d.cours.find(x => x.id === s.value), ct = c.cahier || {};
       const r = await sb.rpc('ecrire_cahier', { p_cours: c.id, p_contenu: ct.contenu || [f.titre, f.objectifs].filter(Boolean).join(' — '), p_devoirs: ct.devoirs || null, p_devoirs_pour: ct.devoirs_pour || null, p_fiche: f.id, p_documents: f.documents || [] });
       dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : `Fiche reportée dans le cahier de textes du ${quand(c.debut)}.`); recharger(); });
@@ -247,6 +359,12 @@
     document.querySelectorAll('[data-cenreg]').forEach(b => b.onclick = async () => { const id = b.dataset.cenreg, c = d.cours.find(x => x.id === id), ct = c.cahier || {};
       const r = await sb.rpc('ecrire_cahier', { p_cours: id, p_contenu: $(`[data-ccontenu="${id}"]`).value, p_devoirs: $(`[data-cdevoirs="${id}"]`).value, p_devoirs_pour: $(`[data-cpour="${id}"]`).value || null, p_fiche: ct.fiche_id || null, p_documents: ct.documents || [] });
       dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Cahier de textes enregistré.'); recharger(); });
+    document.querySelectorAll('[data-csuivi]').forEach(b => b.onclick = () => { P.suiviOuvert = P.suiviOuvert === b.dataset.csuivi ? '' : b.dataset.csuivi; recharger(); });
+    const marquer = async (cle, champ, chk) => { const [cours, eleve] = cle.split('|');
+      const r = await sb.rpc('marquer_cahier', { p_cours: cours, p_eleve: eleve, p_vu: champ === 'vu' ? chk : null, p_fait: champ === 'fait' ? chk : null });
+      if (r.error) dire('err', erreur(r.error)); recharger(); };
+    document.querySelectorAll('[data-svu]').forEach(c => c.onchange = () => marquer(c.dataset.svu, 'vu', c.checked));
+    document.querySelectorAll('[data-sfait]').forEach(c => c.onchange = () => marquer(c.dataset.sfait, 'fait', c.checked));
     const ce = $('#c-eleve'); if (ce) ce.onchange = () => { P.apercuEleve = ce.value; };
     const ca = $('#c-apercu'); if (ca) ca.onclick = async () => { P.apercuEleve = $('#c-eleve').value; const t = new Date(), du = new Date(t - 7 * 864e5).toISOString().slice(0, 10), au = new Date(+t + 7 * 864e5).toISOString().slice(0, 10);
       const r = await sb.rpc('cahier_eleve', { p_eleve: P.apercuEleve, p_du: du, p_au: au }); if (r.error) dire('err', erreur(r.error)); else P.apercu = r.data || []; refaire(); };
@@ -262,6 +380,14 @@
       if (!ref || !(deb >= 2015 && deb <= 2100)) { dire('err', 'Indique une référence et une rentrée de début.'); return refaire(); }
       const disc = $('#pr-disc').value, r = await sb.from('programmes_officiels').insert({ discipline: disc, niveau: $('#pr-niv').value, libelle: DISC[disc] + ' — repère interne', reference: ref, rentree_debut: deb, officiel: false });
       dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Repère interne ajouté (affiché « non officiel »).'); recharger(); };
+    const ve = $('#v-enreg'); if (ve) ve.onclick = async () => { const r = await sb.rpc('enregistrer_verification_programmes', { p_remarque: ($('#v-remarque').value || '').trim() || null });
+      dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Contrôle annuel enregistré.'); recharger(); };
+    // Devoirs de la semaine
+    const dp = $('#d-prec'); if (dp) dp.onclick = () => { P.lundi = decaler(P.lundi, -7); recharger(); };
+    const ds = $('#d-suiv'); if (ds) ds.onclick = () => { P.lundi = decaler(P.lundi, 7); recharger(); };
+    const da = $('#d-auj'); if (da) da.onclick = () => { P.lundi = iso(lundiDe(new Date())); recharger(); };
+    const dc = $('#d-classe'); if (dc) dc.onchange = () => { P.filtreClasse = dc.value; recharger(); };
+    const dm = $('#d-mes'); if (dm) dm.onchange = () => { P.seulementMes = dm.checked; refaire(); };
     // Validation
     const valider = async (id, decision) => { const com = ($(`[data-vcom="${id}"]`) || {}).value || '';
       const r = await sb.rpc('valider_progression', { p_ens: id, p_decision: decision, p_commentaire: com.trim() || null });

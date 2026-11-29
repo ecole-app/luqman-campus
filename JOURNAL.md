@@ -182,3 +182,12 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Migration `0018_espace_pedagogique.sql`, écran `app/pedagogie.js` (Progression, Fiches, Cahier de textes, Bibliothèque, Programmes officiels, Validation).
 - Tests : `test:db` 224/224, `test:edt` 17/17, `test:ecrans` 199/199. Cache `lc-app-v19`, `pedagogie.js?v=1`.
 - **Pour installer** : appliquer `0018` (0019 est déjà installée, les deux sont indépendantes), relancer `acces_libre.sql` en entier. Points 30 à 33 pour le directeur.
+
+## 2026-11-29 — Étape 7, compléments (décisions d'Ahmed)
+- **Évaluations ↔ séquences** : `evaluations.sequence_id` (même classe et matière, vérifié par la base) ; menu « Séquence » à la création / modification d'une évaluation (Notes) et rattachement depuis la Progression ; une séquence supprimée détache l'évaluation sans la supprimer.
+- **Devoirs de la semaine** (`devoirs_semaine`) : onglet pour tout le personnel (vie scolaire, direction, professeurs), par classe, navigation de semaine en semaine, filtre classe / « mes cours », alerte de charge (2 évaluations ou 3 travaux le même jour), suivi vu / fait.
+- **Vu / fait** (`suivi_cahier`, `marquer_cahier`, `suivi_cahier_cours`) : l'élève marque lui-même (son espace : phase 2) ; le professeur (ou le remplaçant, la direction) voit le détail et peut cocher pour un élève ; « fait » entraîne « vu » ; écriture uniquement par la fonction.
+- **Fichiers joints aux fiches** (`fiches_fichiers`) : types usuels, 1,5 Mo, 5 par fiche, en base 64 dans la base ; copiés avec la fiche, jamais visibles des élèves par défaut (case « visible par les élèves » + fiche reliée au cahier) ; téléchargement depuis la fiche, la bibliothèque ou l'aperçu élève.
+- **Contrôle annuel des programmes** (`verifications_programmes`, `veille_programmes`) : rappel à la direction chaque année à partir du 1er juin ; procédure dans `docs/PROGRAMMES-OFFICIELS.md`.
+- Migration `0020_pedagogie_complements.sql`. Cache `lc-app-v20`, `pedagogie.js?v=2`. Points 34 à 36 pour le directeur ; point 30 complété.
+- **Pour installer** : appliquer `0020`, relancer `acces_libre.sql` en entier.

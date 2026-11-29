@@ -1,7 +1,7 @@
 // Tests des écrans : l'appli dans Chrome (format téléphone) avec un faux Supabase en mémoire (données fictives).
 // Lancer : npm run test:ecrans  (Chrome requis ; chemin modifiable avec la variable CHROME).
 import puppeteer from 'puppeteer-core';
-import { readFileSync, existsSync, mkdirSync, copyFileSync } from 'fs';
+import { readFileSync, existsSync, mkdirSync, copyFileSync, writeFileSync } from 'fs';
 import { createServer } from 'http';
 import { join, extname } from 'path';
 import { tmpdir } from 'os';
@@ -592,6 +592,72 @@ await page.$eval('[data-psub="programmes"]', b => b.click()); await w(500);
 ok('programmes officiels : alertes et textes par niveau avec la source', /Pas encore de progression/.test(await texte()) && /BO n° 22 du 28-5-2026/.test(await texte()) && /rentrées 2016 à 2026/.test(await texte()) && (await page.$$('[data-mdisc]')).length === 2);
 await page.$eval('#pr-ref', i => { i.value = 'Progression commune EPS'; }); await clic('#pr-ajout'); await w(500);
 ok('programmes officiels : un repère ajouté par la direction est « non officiel »', await page.evaluate(() => { const p = __DB.programmes_officiels.find(x => x.reference === 'Progression commune EPS'); return p && p.officiel === false && /non officiel/.test(document.querySelector('#vue').innerText); }));
+// --- Étape 7, compléments : évaluations ↔ séquences, vu / fait, devoirs de la semaine, fichiers joints, contrôle annuel ---
+const compl = await page.evaluate(ens => { const t = new Date(), loc = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  const autreEns = __DB.enseignements.find(e => e.id !== ens && e.classe_id === __DB.enseignements.find(x => x.id === ens).classe_id);
+  __DB.evaluations.push({ id: 'ev-bilan', enseignement_id: ens, titre: 'Bilan demi-fond', date_eval: '2026-10-15', type: 'controle', periode_id: __DB.periodes[0].id, bareme: 20, coefficient: 1 },
+    { id: 'ev-j1', enseignement_id: ens, titre: 'Test VMA', date_eval: loc, type: 'controle', periode_id: __DB.periodes[0].id, bareme: 20, coefficient: 1 },
+    { id: 'ev-j2', enseignement_id: autreEns.id, titre: 'Contrôle chapitre 3', date_eval: loc, type: 'controle', periode_id: __DB.periodes[0].id, bareme: 20, coefficient: 1 });
+  __DB.cahier_textes.find(c => c.cours_id === 'cp-passe').devoirs_pour = loc; __LC.P.sub = 'progression'; return { seq: __DB.sequences.find(s => s.enseignement_id === ens).id, loc }; }, ensP);
+await page.$eval('[data-psub="progression"]', b => b.click()); await w(600);
+ok('progression : les évaluations de la classe sont proposées à rattacher à la séquence', await page.evaluate(() => /Évaluations/.test(document.querySelector('#vue').innerText) && document.querySelectorAll('[data-erattache] option').length >= 3 && /pas de séquence/.test(document.querySelector('#vue').innerText)));
+await page.select(`[data-erattache="${compl.seq}"]`, 'ev-bilan'); await w(600);
+ok('progression : évaluation rattachée à la séquence (affichée avec sa date)', await page.evaluate(s => __DB.evaluations.find(e => e.id === 'ev-bilan').sequence_id === s && !!document.querySelector('[data-evlie="ev-bilan"]') && /15\/10\/2026/.test(document.querySelector('[data-evlie="ev-bilan"]').innerText), compl.seq));
+await clic('[data-edetache="ev-bilan"]'); await w(500);
+ok('progression : évaluation détachée', await page.evaluate(() => !__DB.evaluations.find(e => e.id === 'ev-bilan').sequence_id && !document.querySelector('[data-evlie="ev-bilan"]')));
+await page.select(`[data-erattache="${compl.seq}"]`, 'ev-bilan'); await w(500);
+// Vu / fait
+await page.$eval('[data-psub="cahier"]', b => b.click()); await w(500);
+ok('cahier : le suivi « vu / fait » est affiché pour un cours renseigné', await page.evaluate(() => /0\/8 ont vu · ✅ 0\/8 ont fait/.test(document.querySelector('#vue').innerText)));
+await clic('[data-csuivi="cp-passe"]'); await w(500);
+ok('cahier : le détail liste les élèves avec des cases « a vu » et « a fait »', await page.evaluate(() => document.querySelectorAll('[data-svu^="cp-passe|"]').length === 8 && document.querySelectorAll('[data-sfait^="cp-passe|"]').length === 8));
+await page.$eval('[data-sfait^="cp-passe|"]', c => c.click()); await w(600);
+ok('cahier : cocher « a fait » compte aussi « a vu » ; les totaux sont mis à jour', await page.evaluate(() => __DB.suivi_cahier.length === 1 && !!__DB.suivi_cahier[0].fait_le && !!__DB.suivi_cahier[0].vu_le && /1\/8 ont vu · ✅ 1\/8 ont fait/.test(document.querySelector('#vue').innerText)));
+await page.$eval('[data-svu^="cp-passe|"]:not(:checked)', c => c.click()); await w(600);
+ok('cahier : un deuxième élève marqué « a vu »', await page.evaluate(() => __DB.suivi_cahier.length === 2 && /2\/8 ont vu · ✅ 1\/8 ont fait/.test(document.querySelector('#vue').innerText)));
+// Devoirs de la semaine
+await page.$eval('[data-psub="devoirs"]', b => b.click()); await w(600);
+ok('devoirs de la semaine : le devoir, son suivi (vu / fait) et les évaluations de la classe', await page.evaluate(() => { const t = document.querySelector('#vue').innerText; return /Relire la fiche d’échauffement/.test(t) && /2\/8 ont vu · ✅ 1\/8 ont fait/.test(t) && /Test VMA/.test(t) && /Contrôle chapitre 3/.test(t) && !/Bilan demi-fond/.test(t); }));
+ok('devoirs de la semaine : alerte quand une classe a deux évaluations le même jour', await page.evaluate(() => /2 évaluations le même jour/.test(document.querySelector('#vue').innerText)));
+await page.screenshot({ path: CAP('11-devoirs-semaine.png'), fullPage: true });
+await page.select('#d-classe', await page.evaluate(() => __DB.classes.find(c => c.niveau === '6e').id)); await w(600);
+ok('devoirs de la semaine : filtre par classe', await page.evaluate(() => /Rien à rendre cette semaine/.test(document.querySelector('#vue').innerText)));
+await page.select('#d-classe', ''); await w(500); await clic('#d-suiv'); await w(500);
+ok('devoirs de la semaine : semaine suivante (rien cette semaine-là)', await page.evaluate(() => /Rien à rendre cette semaine/.test(document.querySelector('#vue').innerText) && !/Relire la fiche/.test(document.querySelector('#vue').innerText)));
+await clic('#d-auj'); await w(500);
+ok('devoirs de la semaine : retour à cette semaine', await page.evaluate(() => /Relire la fiche/.test(document.querySelector('#vue').innerText)));
+// Fichiers joints
+await page.$eval('[data-psub="fiches"]', b => b.click()); await w(500);
+const ficheId1 = await page.evaluate(() => __DB.fiches[0].id);
+await clic(`[data-fedit="${ficheId1}"]`); await w(400);
+await page.$eval('#f-titre', i => { i.value = 'Séance 1 : test VMA (modifiée)'; });
+await (await page.$('#f-fichier')).uploadFile(join(RACINE, 'app/manifest.webmanifest')); await w(700);
+ok('fichiers : un type de fichier non accepté est refusé, la saisie en cours est conservée', await page.evaluate(() => /n’est pas accepté/.test(document.querySelector('#vue').innerText) && document.querySelector('#f-titre').value === 'Séance 1 : test VMA (modifiée)' && __DB.fiches_fichiers.length === 0));
+{ const gros = join(tmpdir(), 'trop-gros.pdf'); writeFileSync(gros, Buffer.alloc(1600000, 65));
+  await (await page.$('#f-fichier')).uploadFile(gros); await w(700);
+  ok('fichiers : un fichier de plus de 1,5 Mo est refusé', await page.evaluate(() => /1,5 Mo au plus/.test(document.querySelector('#vue').innerText) && __DB.fiches_fichiers.length === 0)); }
+await (await page.$('#f-fichier')).uploadFile(join(RACINE, 'app/icon-192.png')); await w(900);
+ok('fichiers : une image est jointe à la fiche (type reconnu, contenu en base 64), la saisie en cours est conservée', await page.evaluate(() => { const f = __DB.fiches_fichiers[0]; return f && f.nom === 'icon-192.png' && f.type_mime === 'image/png' && f.taille > 100 && /^[A-Za-z0-9+/]+=*$/.test(f.contenu) && f.pour_eleves !== true
+  && !!document.querySelector('[data-fsupprfichier]') && document.querySelector('#f-titre').value === 'Séance 1 : test VMA (modifiée)'; }));
+await page.$eval('[data-fpour]', c => c.click()); await w(600);
+ok('fichiers : le professeur destine le fichier aux élèves', await page.evaluate(() => __DB.fiches_fichiers[0].pour_eleves === true));
+await clic('#f-enreg'); await w(600);
+ok('fichiers : le fichier apparaît sur la fiche enregistrée, « pour les élèves »', await page.evaluate(() => /icon-192\.png/.test(document.querySelector('#vue').innerText) && /pour les élèves/.test(document.querySelector('#vue').innerText)));
+await page.evaluate(() => { window.__dl = null; const o = URL.createObjectURL.bind(URL); URL.createObjectURL = b => { window.__dl = { size: b.size, type: b.type }; return o(b); }; });
+await page.$eval('[data-dlfichier]', a => a.click()); await w(500);
+ok('fichiers : le téléchargement redonne le fichier d’origine', await page.evaluate(() => window.__dl && window.__dl.type === 'image/png' && window.__dl.size === __DB.fiches_fichiers[0].taille));
+await page.evaluate(id => { __DB.cahier_textes.find(c => c.cours_id === 'cp-passe').fiche_id = id; }, ficheId1);
+await page.$eval('[data-psub="cahier"]', b => b.click()); await w(500); await clic('#c-apercu'); await w(500);
+ok('cahier : l’élève voit le fichier destiné aux élèves et son état « vu / fait »', await page.evaluate(() => { const t = document.querySelector('.pg-eleve').innerText; return /icon-192\.png/.test(t) && /Pas encore marqué|Vu|Fait/.test(t); }));
+await page.$eval('[data-psub="bibliotheque"]', b => b.click()); await w(500);
+ok('bibliothèque : les fichiers d’une fiche partagée sont listés', await page.evaluate(() => /icon-192\.png/.test(document.querySelector('#vue').innerText)));
+// Contrôle annuel
+await page.$eval('[data-psub="programmes"]', b => b.click()); await w(500);
+ok('programmes : le contrôle annuel est affiché avec la dernière vérification et les sources à contrôler', await page.evaluate(() => { const t = document.querySelector('#vue').innerText; return /Contrôle annuel des programmes/.test(t) && /29\/11\/2026/.test(t) && /cycle 3/.test(t) && /Bulletin officiel/.test(t); }));
+await page.$eval('#v-remarque', i => { i.value = 'Rien de nouveau'; }); await clic('#v-enreg'); await w(600);
+ok('programmes : contrôle enregistré par la direction ; plus de rappel', await page.evaluate(() => __DB.verifications_programmes.length === 1 && /Contrôle annuel enregistré/.test(document.querySelector('#vue').innerText) && /Prochain contrôle à faire avant le 01\/06\//.test(document.querySelector('#vue').innerText) && /Rien de nouveau/.test(document.querySelector('#vue').innerText)));
+await page.$eval('[data-psub="progression"]', b => b.click()); await w(500);
+ok('programmes : plus de bandeau de rappel une fois le contrôle fait', await page.evaluate(() => !document.querySelector('#p-veille-go')));
 // Rôle professeur
 await page.evaluate(id => { __DB.__droits = { admin: false, classes_pp: [], enseignements: [id] }; __LC.N.pret = false; __LC.P.sub = 'progression'; }, ensP);
 await onglet('appel'); await onglet('pedagogie'); await w(700);
