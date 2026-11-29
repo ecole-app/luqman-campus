@@ -5,11 +5,11 @@
   const auj = new Date(); const j = auj.toISOString().slice(0, 10);
   const at = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
   const DB = { classes: [], eleves: [], matieres: [], enseignements: [], annees_scolaires: [], periodes: [], cours: [], appels: [], presences: [], observations: [], punitions: [],
-    coffre_telephone: [], corrections_presence: [], absences_prevues: [], seances_retenue: [], incidents: [], incident_eleves: [], passages_infirmerie: [], fermetures: [], groupes: [], groupe_eleves: [], modeles_evaluation: [], appreciations: [], elements_programme: [], appreciations_generales: [], bulletins_periode: [], banque_phrases: [], conseils: [], conseil_eleves: [], photos_eleves: [], salles: [], creneaux: [], edt_regles: [], edt_versions: [], edt_seances: [] };
+    coffre_telephone: [], corrections_presence: [], absences_prevues: [], seances_retenue: [], incidents: [], incident_eleves: [], passages_infirmerie: [], fermetures: [], groupes: [], groupe_eleves: [], modeles_evaluation: [], appreciations: [], elements_programme: [], appreciations_generales: [], bulletins_periode: [], banque_phrases: [], conseils: [], conseil_eleves: [], photos_eleves: [], salles: [], creneaux: [], edt_regles: [], edt_versions: [], edt_seances: [], programmes_officiels: [], sequences: [], fiches: [], cahier_textes: [] };
   const an = { id: uid(), libelle: '2026-2027', active: true }; DB.annees_scolaires.push(an);
   DB.periodes.push({ id: uid(), annee_id: an.id, numero: 1, libelle: 'Trimestre 1', debut: '2026-09-01', fin: '2026-11-30' }, { id: uid(), annee_id: an.id, numero: 2, libelle: 'Trimestre 2', debut: '2026-12-01', fin: '2027-03-15' });
   ['5e A', '6e A'].forEach(n => DB.classes.push({ id: uid(), annee_id: an.id, niveau: n.slice(0, 2), nom: n }));
-  [['EPS', 'EPS'], ['MATH', 'Mathématiques']].forEach(([c, n]) => DB.matieres.push({ id: uid(), code: c, nom: n }));
+  [['EPS', 'EPS', 'EPS'], ['MATH', 'Mathématiques', 'MA']].forEach(([c, n, d]) => DB.matieres.push({ id: uid(), code: c, nom: n, discipline: d }));
   const noms = ['Amrani', 'Benali', 'Bouzid', 'Cherif', 'Dahmani', 'Ferhat', 'Haddad', 'Kaci'];
   DB.classes.forEach((c, ci) => noms.forEach((n, k) => DB.eleves.push({ id: uid(), nom: n, prenom: ['Adam', 'Lina', 'Amir', 'Sofia', 'Yanis', 'Sarah', 'Nour', 'Ilyes'][k], date_naissance: '2014-01-01', ine: null, classe_id: c.id, deleted_at: null })));
   DB.classes.forEach(c => DB.matieres.forEach(m => DB.enseignements.push({ id: uid(), classe_id: c.id, matiere_id: m.id, coefficient: 1, heures_hebdo: 3, professeur_id: null, bloc: 1, groupe_id: null, salle_id: null })));
@@ -21,7 +21,13 @@
   [3, 4].forEach(cy => [['D1.1', 'Langue française'], ['D1.4', 'Langages des arts et du corps'], ['D2', 'Méthodes et outils pour apprendre'], ['D3', 'Formation de la personne et du citoyen']]
     .forEach(([code, lib], i) => DB.competences.push({ id: uid(), cycle: cy, code, domaine: 'Socle', libelle: lib, ordre: i, actif: true, officiel: true, source_ref: 'Décret n° 2015-372 du 31-3-2015', source_url: 'https://www.education.gouv.fr/bo/15/Hebdo17/MENE1506516D.htm' })));
   DB.banque_phrases.push(...[['Très bien', 'Excellent trimestre : travail sérieux et résultats remarquables.'], ['Progrès', 'Des progrès nets ce trimestre.'], ['Difficultés', 'Des difficultés persistent.']].map(([categorie, texte]) => ({ id: uid(), categorie, texte, partage: true, created_by: null })));
-  const HOOKS = { competences: o => { if (o.actif === undefined) o.actif = true; return o; }, evaluations: o => { const p = DB.periodes.find(x => o.date_eval >= x.debut && o.date_eval <= x.fin); if (!p) throw new Error('Aucune période ne couvre cette date'); o.periode_id = p.id; return o; } };
+  [['EPS', '5e', 'Éducation physique et sportive — cycle 4', 'BO n° 31 du 30-7-2020', 2016, null], ['MA', '5e', 'Mathématiques — cycle 4 (nouveau programme)', 'BO n° 10 du 5-3-2026', 2026, null],
+   ['EPS', '6e', 'Éducation physique et sportive — cycle 3', 'BO n° 31 du 30-7-2020', 2016, 2026], ['EPS', '6e', 'Éducation physique et sportive — cycle 3 (nouveau programme)', 'BO n° 22 du 28-5-2026', 2027, null],
+   ['MA', '6e', 'Mathématiques — cycle 3', 'BO n° 16 du 17-4-2025', 2025, null]].forEach(([d, n, l, r, deb, fin]) => DB.programmes_officiels.push({ id: uid(), discipline: d, niveau: n, libelle: l, reference: r, rentree_debut: deb, rentree_fin: fin, officiel: true, actif: true, url: 'https://eduscol.education.gouv.fr/4362/enseigner-au-cycle-4', note: null, verifie_le: '2026-11-29' }));
+  const HOOKS = { sequences: o => { o.statut = o.statut || 'brouillon'; o.competences = o.competences || []; o.created_at = now(); return o; },
+    fiches: o => { o.documents = o.documents || []; o.partagee = !!o.partagee; o.auteur_nom = 'Prof test'; const e = DB.enseignements.find(x => x.id === o.enseignement_id); if (e) { o.matiere_id = e.matiere_id; o.niveau = DB.classes.find(c => c.id === e.classe_id).niveau; } return o; },
+    programmes_officiels: o => { o.officiel = false; o.actif = true; return o; },
+    competences: o => { if (o.actif === undefined) o.actif = true; return o; }, evaluations: o => { const p = DB.periodes.find(x => o.date_eval >= x.debut && o.date_eval <= x.fin); if (!p) throw new Error('Aucune période ne couvre cette date'); o.periode_id = p.id; return o; } };
   const HOOK_ = (t, o) => HOOKS[t] ? HOOKS[t](o) : o;
   window.__DB = DB; window.__appels_rpc = [];
   if (typeof window.__avantDB === 'function') window.__avantDB(DB);
@@ -194,6 +200,31 @@
       const gm = gen.map(x => x.moyenne);
       return { etablissement: { nom: 'Collège Luqmân', adresse: 'Saint-Étienne' }, classe: { id: cl.id, nom: cl.nom, niveau: cl.niveau, prof_principal: null }, periode: { id: per.id, libelle: per.libelle, debut: per.debut, fin: per.fin, annee: '2026-2027' },
         statut: (DB.bulletins_periode.find(b => b.classe_id === p_classe && b.periode_id === p_periode) || {}).statut || 'ouvert', afficher_rang: true, moyenne_classe: gm.length ? r2(gm.reduce((a, b) => a + b, 0) / gm.length) : null, enseignements: ens, eleves }; },
+    alertes_programmes() {
+      return DB.enseignements.filter(e => !DB.sequences.some(s => s.enseignement_id === e.id)).map(e => ({ enseignement_id: e.id, classe: DB.classes.find(c => c.id === e.classe_id).nom, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, niveau: '', gravite: 'info', message: 'Pas encore de progression.' }));
+    },
+    donnees_pedagogie({ p_ens }) {
+      const e = DB.enseignements.find(x => x.id === p_ens), cl = DB.classes.find(c => c.id === e.classe_id), m = DB.matieres.find(x => x.id === e.matiere_id), rt = 2026, d = m.discipline;
+      const progs = DB.programmes_officiels.filter(p => p.actif && p.discipline === d && p.niveau === cl.niveau);
+      const dr = DB.__droits, peut = !dr || dr.admin || (dr.enseignements || []).includes(p_ens);
+      return { enseignement: { id: e.id, classe: cl.nom, niveau: cl.niveau, matiere: m.nom, professeur_id: e.professeur_id, professeur: null, peut_editer: peut }, discipline: d, rentree: rt,
+        programme: progs.filter(p => p.rentree_debut <= rt && (p.rentree_fin == null || p.rentree_fin >= rt)).pop() || null, prochain: progs.find(p => p.rentree_debut > rt) || null, programmes: progs,
+        competences: DB.competences.filter(k => k.cycle === (cl.niveau === '6e' ? 3 : 4)).map(k => ({ id: k.id, code: k.code, libelle: k.libelle })),
+        sequences: DB.sequences.filter(x => x.enseignement_id === p_ens).sort((a, b) => a.ordre - b.ordre).map(x => ({ ...x })),
+        fiches: DB.fiches.filter(f => f.enseignement_id === p_ens).map(f => ({ ...f })),
+        cours: DB.cours.filter(c => c.enseignement_id === p_ens && Math.abs(new Date(c.debut) - Date.now()) < 21 * 864e5).sort((a, b) => a.debut.localeCompare(b.debut)).map(c => ({ id: c.id, debut: c.debut, fin: c.fin, annule: !!c.annule, cahier: (DB.cahier_textes.find(t => t.cours_id === c.id) || null) })) };
+    },
+    ecrire_cahier({ p_cours, p_contenu, p_devoirs, p_devoirs_pour, p_fiche, p_documents }) {
+      const i = DB.cahier_textes.findIndex(t => t.cours_id === p_cours), c = DB.cours.find(x => x.id === p_cours);
+      if (!String(p_contenu || '').trim() && !String(p_devoirs || '').trim()) { if (i >= 0) DB.cahier_textes.splice(i, 1); return null; }
+      const row = { id: i >= 0 ? DB.cahier_textes[i].id : uid(), cours_id: p_cours, contenu: String(p_contenu || '').trim() || null, devoirs: String(p_devoirs || '').trim() || null, devoirs_pour: p_devoirs_pour || null, fiche_id: p_fiche || null, documents: p_documents || [], visible_a: c.fin };
+      if (i >= 0) DB.cahier_textes[i] = row; else DB.cahier_textes.push(row); return row; },
+    cahier_eleve({ p_eleve }) { const el = DB.eleves.find(e => e.id === p_eleve);
+      return DB.cahier_textes.filter(t => new Date(t.visible_a) <= Date.now()).map(t => { const c = DB.cours.find(x => x.id === t.cours_id), e = DB.enseignements.find(x => x.id === c.enseignement_id); return e.classe_id === el.classe_id ? { cours_id: c.id, debut: c.debut, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, contenu: t.contenu, devoirs: t.devoirs, devoirs_pour: t.devoirs_pour, documents: t.documents } : null; }).filter(Boolean); },
+    soumettre_progression({ p_ens }) { const l = DB.sequences.filter(x => x.enseignement_id === p_ens && ['brouillon', 'a_revoir'].includes(x.statut)); if (!DB.sequences.some(x => x.enseignement_id === p_ens)) throw new Error('Ajoute au moins une séquence avant de soumettre.'); l.forEach(x => { x.statut = 'soumise'; }); return l.length; },
+    valider_progression({ p_ens, p_decision, p_commentaire }) { if (p_decision === 'a_revoir' && !String(p_commentaire || '').trim()) throw new Error('Indique au professeur ce qu\'il faut reprendre.');
+      const l = DB.sequences.filter(x => x.enseignement_id === p_ens && x.statut === 'soumise'); l.forEach(x => { x.statut = p_decision; x.commentaire_direction = p_commentaire || null; }); return l.length; },
+    copier_fiche({ p_fiche, p_enseignement }) { const f = DB.fiches.find(x => x.id === p_fiche); const n = { ...f, id: uid(), enseignement_id: p_enseignement || null, partagee: false, auteur_nom: 'Prof test' }; DB.fiches.push(n); return n.id; },
     edt_donnees() {
       const an = DB.annees_scolaires[0], mx = (DB.parametres.find(p => p.cle === 'edt_max_matiere_jour') || {}).valeur || 2;
       return { annee: { id: an.id, libelle: an.libelle, debut: '2026-09-01', fin: '2027-07-04' }, max_matiere_jour: Number(mx), semaine_courante: 'A',

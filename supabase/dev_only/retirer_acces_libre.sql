@@ -88,6 +88,10 @@ revoke execute on function public.edt_donnees(uuid), public.controler_edt(uuid),
   public.modifier_seance(uuid, uuid, uuid, boolean, boolean), public.publier_edt(uuid, date, date) from anon;
 revoke execute on function public.edt_semaine_de(date), public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
   public.reporter_cours(uuid, timestamptz, text), public.echanger_cours(uuid, uuid, text) from anon;
+revoke execute on function public.peut_editer_enseignement(uuid), public.peut_ecrire_cahier(uuid), public.programme_en_vigueur(text, text, integer),
+  public.donnees_pedagogie(uuid), public.ecrire_cahier(uuid, text, text, date, uuid, jsonb), public.cahier_eleve(uuid, date, date),
+  public.soumettre_progression(uuid), public.valider_progression(uuid, text, text), public.copier_fiche(uuid, uuid), public.alertes_programmes() from anon;
+revoke all on public.programmes_officiels, public.sequences, public.fiches, public.cahier_textes from anon;
 revoke all on public.salles, public.creneaux, public.edt_regles, public.edt_versions, public.edt_seances from anon;
 
 -- ---- Réglages ----

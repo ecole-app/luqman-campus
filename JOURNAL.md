@@ -172,3 +172,13 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Numérotée 0019 car 0018 (espace pédagogique) est en cours sur sa branche : les deux sont indépendantes.
 - Tests : `test:db` 210/210, `test:ecrans` 182/182. Cache `lc-app-v18`, `edt.js?v=3`.
 - **Pour installer** : appliquer `0019` (pas besoin de relancer `acces_libre.sql`).
+
+## 2026-11-29 — Étape 7 : espace pédagogique
+- **Programmes officiels** vérifiés sur éduscol (tableaux « programmes à la rentrée 2026-2027 » des cycles 3 et 4) et les BO : `docs/PROGRAMMES-OFFICIELS.md`. Table `programmes_officiels` (une ligne par discipline et niveau, rentrées d'application, référence BO, NOR, lien, date de vérification) avec les changements annoncés (français, maths et LVE du cycle 4 en 4e en 2027 et en 3e en 2028 ; EPS et histoire-géographie en 6e en 2027). Texte officiel protégé (ni modification ni suppression, désactivable) ; ajouts de la direction toujours « non officiels ». `matieres.discipline` devinée (français, maths, langues, EPS…) et réglable ; en 6e, SVT/PC/technologie → sciences et technologie.
+- **Progressions** (`sequences`) : programme de référence (contrôle du niveau), partie du programme, objectifs, dates, séances, composantes du socle ; soumission à la direction, validation ou reprise avec commentaire ; séquence validée modifiée → brouillon.
+- **Fiches de préparation** (`fiches`) : objectifs, déroulé, matériel, durée, documents (liens web uniquement), partage dans la **bibliothèque** (copie par les collègues, avertissement « pas des textes officiels » ; les modèles d'évaluation y apparaissent aussi).
+- **Cahier de textes** (`cahier_textes`) : contenu et devoirs par cours, visibles par les élèves de la classe (ou du groupe) à la fin du cours ; suit un cours reporté ; « Voir comme cet élève » ; une fiche peut remplir le cahier d'un cours.
+- **Alertes** : matière non reliée, pas de programme trouvé, pas de progression, progression sur un texte qui n'est plus en vigueur, nouveau programme à la rentrée suivante.
+- Migration `0018_espace_pedagogique.sql`, écran `app/pedagogie.js` (Progression, Fiches, Cahier de textes, Bibliothèque, Programmes officiels, Validation).
+- Tests : `test:db` 224/224, `test:edt` 17/17, `test:ecrans` 199/199. Cache `lc-app-v19`, `pedagogie.js?v=1`.
+- **Pour installer** : appliquer `0018` (0019 est déjà installée, les deux sont indépendantes), relancer `acces_libre.sql` en entier. Points 30 à 33 pour le directeur.

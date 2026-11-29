@@ -102,5 +102,11 @@ grant execute on function public.edt_donnees(uuid), public.controler_edt(uuid), 
 grant execute on function public.edt_semaine_de(date), public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
   public.reporter_cours(uuid, timestamptz, text), public.echanger_cours(uuid, uuid, text) to anon;
 
+-- ---- Étape 7 : espace pédagogique ----
+grant select, insert, update, delete on public.programmes_officiels, public.sequences, public.fiches, public.cahier_textes to anon;
+grant execute on function public.peut_editer_enseignement(uuid), public.peut_ecrire_cahier(uuid), public.programme_en_vigueur(text, text, integer),
+  public.donnees_pedagogie(uuid), public.ecrire_cahier(uuid, text, text, date, uuid, jsonb), public.cahier_eleve(uuid, date, date),
+  public.soumettre_progression(uuid), public.valider_progression(uuid, text, text), public.copier_fiche(uuid, uuid), public.alertes_programmes() to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;
