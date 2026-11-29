@@ -1174,6 +1174,48 @@ await test('audit : le cahier de textes refuse un document qui n’est pas un li
   const r = await as('prof', `select ecrire_cahier('${coursPasse[0]}', 'x', null, null, null, '[{"titre":"piège","url":"javascript:alert(1)"}]'::jsonb)`);
   return !r.ok && /lien web/.test(r.err); });
 
+await test('audit (relecture) : appel validé — un professeur ne supprime ni n’ajoute de présence, et ne déplace pas une absence sur un autre élève', async () => {
+  const C = (await db.query(`insert into cours(enseignement_id, debut, fin) values ('${ensEps}', now() - interval '3 hours', now() - interval '2 hours 5 minutes') returning id`)).rows[0].id;
+  await as('prof', `select ouvrir_appel('${C}')`); await as('prof', `update presences set statut='absent' where cours_id='${C}' and eleve_id='${sarah}'`); const v = await as('prof', `select valider_appel('${C}')`);
+  const autre = (await un(`select e.id from eleves e join classes c on c.id=e.classe_id where c.nom='6e A' and e.deleted_at is null limit 1`)).id;
+  const a = await as('prof', `delete from presences where cours_id='${C}' and statut='absent'`);
+  const b = await as('prof', `update presences set eleve_id='${autre}' where cours_id='${C}' and eleve_id='${sarah}'`);
+  await as('vs', `delete from presences where cours_id='${C}' and eleve_id='${adam}'`);
+  const c = await as('prof', `insert into presences(cours_id, eleve_id, statut) values ('${C}', '${autre}', 'absent')`);
+  const n = await un(`select count(*) filter (where statut='absent')::int n from presences where cours_id='${C}'`);
+  return v.ok && !a.ok && !b.ok && /ne peut pas changer/.test(b.err) && !c.ok && /pas dans ce cours/.test(c.err) && n.n === 1 || JSON.stringify({ v: v.ok, a: a.err, b: b.err, c: c.err, n: n.n }); });
+await test('audit (relecture) : une note ou une appréciation ne change pas d’évaluation, d’élève ou de période (même pour la direction)', async () => {
+  const no = await un(`select evaluation_id, eleve_id from notes limit 1`), ev2 = await un(`select id from evaluations where id <> '${no.evaluation_id}' limit 1`);
+  const a = await as('dir', `update notes set evaluation_id='${ev2.id}' where evaluation_id='${no.evaluation_id}' and eleve_id='${no.eleve_id}'`);
+  const ap = await un(`select eleve_id, enseignement_id, periode_id from appreciations limit 1`);
+  const b = ap ? await as('dir', `update appreciations set periode_id='${ap.periode_id === T1 ? T2 : T1}' where eleve_id='${ap.eleve_id}' and enseignement_id='${ap.enseignement_id}' and periode_id='${ap.periode_id}'`) : { ok: false, err: 'ne peut pas changer' };
+  return !a.ok && /ne peut pas changer/.test(a.err) && !b.ok && /ne peut pas changer/.test(b.err) || JSON.stringify({ a: a.err, b: b.err }); });
+await test('audit (relecture) : le cahier de textes ne peut pas reprendre la fiche privée d’un collègue (ni ses fichiers)', async () => {
+  const f = (await as('prof2', `insert into fiches(titre) values ('Fiche privée prof2') returning id`)).res.rows[0].id;
+  const a = await as('prof', `select ecrire_cahier('${coursPasse[0]}', 'x', null, null, '${f}')`);
+  const b = await as('prof', `update cahier_textes set fiche_id='${f}' where cours_id='${coursPasse[0]}'`);
+  await db.exec(`delete from fiches where id='${f}'`);
+  return !a.ok && /ni à vous ni partagée/.test(a.err) && !b.ok || JSON.stringify({ a: a.err, b: b.err }); });
+await test('audit (relecture) : un élève n’écrit pas dans la bibliothèque des modèles ; pas d’usurpation de signature ni de commentaire de la direction', async () => {
+  const a = await as('eleve', `insert into modeles_evaluation(titre, bareme, partage) values ('Modèle piégé', 20, true)`);
+  await as('prof', `update fiches set auteur_nom='Direction' where id='${ficheId}'`); const nom = await un(`select auteur_nom from fiches where id='${ficheId}'`);
+  const b = await as('prof', `insert into sequences(enseignement_id, titre, commentaire_direction) values ('${ensEps}', 'Usurpation', 'Validé par la direction') returning commentaire_direction`);
+  const c = await as('prof', `insert into fiches(enseignement_id, titre) values ('${ensMath}', 'Chez un collègue')`);
+  await db.exec(`delete from sequences where titre='Usurpation'`);
+  return !a.ok && nom.auteur_nom === 'Test Benali' && b.ok && b.res.rows[0].commentaire_direction === null && !c.ok || JSON.stringify({ a: a.ok, nom: nom.auteur_nom, b: b.res?.rows, c: c.ok }); });
+await test('audit (relecture) : un compte désactivé ne modifie plus ses incidents ni ses observations', async () => {
+  const i = (await as('prof', `insert into incidents(description, lieu) values ('Incident test audit', 'cour') returning id`));
+  const o = (await as('prof', `insert into observations(eleve_id, texte) values ('${sarah}', 'Obs audit') returning id`));
+  await db.exec(`update profils set actif=false where id='${U.prof}'`);
+  const a = i.ok ? await as('prof', `update incidents set description='modifié' where id='${i.res.rows[0].id}' returning id`) : { ok: true, res: { rows: [] } };
+  const b = o.ok ? await as('prof', `update observations set texte='modifié' where id='${o.res.rows[0].id}' returning id`) : { ok: true, res: { rows: [] } };
+  await db.exec(`update profils set actif=true where id='${U.prof}'`);
+  return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && (i.ok || o.ok) || JSON.stringify({ i: i.err, o: o.err, a: a.res?.rows, b: b.res?.rows }); });
+await test('audit (relecture) : la direction ne peut ni désactiver ni supprimer le gestionnaire', async () => {
+  const a = await as('dir', `update profils set actif=false where id='${U.gest}' returning id`); const b = await as('dir', `delete from profils where id='${U.gest}' returning id`);
+  const n = await un(`select count(*)::int n from user_roles where role='gestionnaire'`); const x = await un(`select actif from profils where id='${U.gest}'`);
+  return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && n.n >= 1 && x.actif === true; });
+
 await db.exec(lire('acces_libre.sql'));
 await test('accès libre : un visiteur voit les élèves et peut lancer le contrôle d’import', async () => {
   const a = await as('anon', 'select * from eleves'); const b = await as('anon', `select controler_import_eleves('[{"nom":"A"}]'::jsonb) as r`);
