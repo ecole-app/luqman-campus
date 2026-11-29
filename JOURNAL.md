@@ -166,3 +166,9 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - **Échanges / reports** : la direction échange deux séances de la grille (`echanger_seances`) ; onglet **Semaine / Ma semaine** (vrais cours) : le professeur (ou la vie scolaire, la direction) reporte un cours (`reporter_cours`, date d'origine gardée) ou échange deux de ses cours (`echanger_cours`) ; conflits refusés (`conflit_cours`), plus possible après l'appel validé ; « Changements récents » pour la vie scolaire.
 - Migration `0017_edt_complements.sql`. Tests : `test:db` 209/209, `test:edt` 17/17, `test:ecrans` 180/180. Cache `lc-app-v17`, `edt.js?v=2`, `edt-solveur.js?v=2`.
 - **Pour installer** : appliquer `0017`, relancer `acces_libre.sql` en entier. Points 25 à 29 mis à jour pour le directeur.
+
+## 2026-11-29 — Semaines A/B : réglage du directeur
+- Décision d'Ahmed : c'est au directeur de choisir si les semaines de vacances comptent dans l'alternance A/B. Migration `0019_semaines_ab_vacances.sql` (réglage `edt_semaines_ab_vacances`, faux par défaut ; `edt_semaine_de` en tient compte). Écran : Emploi du temps › Contraintes › Semaines A/B (lundi d'une semaine A, case « les vacances comptent »).
+- Numérotée 0019 car 0018 (espace pédagogique) est en cours sur sa branche : les deux sont indépendantes.
+- Tests : `test:db` 210/210, `test:ecrans` 182/182. Cache `lc-app-v18`, `edt.js?v=3`.
+- **Pour installer** : appliquer `0019` (pas besoin de relancer `acces_libre.sql`).
