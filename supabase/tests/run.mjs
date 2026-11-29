@@ -29,6 +29,7 @@ await db.exec(readFileSync(new URL('../migrations/0014_conseil_de_classe.sql', i
 await db.exec(readFileSync(new URL('../migrations/0015_photos_eleves.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0016_emploi_du_temps.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0017_edt_complements.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0018_espace_pedagogique.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0019_semaines_ab_vacances.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
@@ -790,6 +791,102 @@ await test('edt : une séance peut être plus courte que le bloc (EPS 3 h = 2 h 
   return a.ok && o.rows.map(x => x.n).join(',') === '1,1,2'; });
 await test('edt : publication refusée avec des dates invalides', async () => {
   const a = await as('dir', `select publier_edt('${edtV}', '2027-01-15', '2027-01-04')`); return !a.ok && /Dates/.test(a.err); });
+// ---------- Étape 7 : espace pédagogique ----------
+const progr = async (d, n, rt) => (await un(`select reference, rentree_debut from programme_en_vigueur('${d}', '${n}', ${rt})`)) || {};
+await test('programmes : le bon texte selon la discipline, le niveau et la rentrée (vérifié sur éduscol le 29-11-2026)', async () => {
+  const a = await progr('MA', '5e', 2026), b = await progr('MA', '4e', 2026), c = await progr('MA', '4e', 2027), d = await progr('FR', '3e', 2027), e = await progr('FR', '3e', 2028);
+  const f = await progr('EPS', '6e', 2026), g = await progr('EPS', '6e', 2027), h = await progr('TECH', '3e', 2026), i = await progr('EMC', '6e', 2026), j = await progr('LVE', '5e', 2026);
+  const n = await un(`select count(*)::int n from programmes_officiels where officiel and verifie_le = '2026-11-29'`);
+  return a.reference === 'BO n° 10 du 5-3-2026' && b.reference === 'BO n° 31 du 30-7-2020' && c.reference === 'BO n° 10 du 5-3-2026' && d.reference === 'BO n° 31 du 30-7-2020' && e.reference === 'BO n° 10 du 5-3-2026'
+    && f.reference === 'BO n° 31 du 30-7-2020' && g.reference === 'BO n° 22 du 28-5-2026' && h.reference === 'BO n° 9 du 29-2-2024' && i.reference === 'BO n° 24 du 13-6-2024' && j.reference === 'BO n° 22 du 29-5-2025' && n.n >= 60; });
+await test('programmes : un texte officiel ne se modifie ni ne se supprime (désactivable) ; un ajout depuis l’appli est « non officiel »', async () => {
+  const id = (await un(`select id from programmes_officiels where discipline='MA' and niveau='5e' limit 1`)).id;
+  const a = await as('dir', `update programmes_officiels set reference='BO inventé' where id='${id}'`);
+  const b = await as('dir', `update programmes_officiels set actif=false where id='${id}' returning id`); await db.exec(`update programmes_officiels set actif=true where id='${id}'`);
+  const c = await as('dir', `delete from programmes_officiels where id='${id}'`);
+  const d = await as('dir', `insert into programmes_officiels(discipline, niveau, libelle, reference, rentree_debut, officiel) values ('MA', '5e', 'Repère interne', 'Note de la direction', 2026, true) returning officiel`);
+  const e = await as('prof', `insert into programmes_officiels(discipline, niveau, libelle, reference, rentree_debut) values ('MA', '5e', 'X', 'Y', 2026)`);
+  const f = await progr('MA', '5e', 2026);
+  await db.exec(`delete from programmes_officiels where reference='Note de la direction'`);
+  return !a.ok && /ne se modifie pas/.test(a.err) && b.ok && !c.ok && d.ok && d.res.rows[0].officiel === false && !e.ok && f.reference === 'BO n° 10 du 5-3-2026'; });
+await test('programmes : la discipline des matières est devinée (EPS, mathématiques) et réglable', async () => {
+  const r = await db.query(`select code, discipline from matieres where code in ('EPS','MATH') order by code`);
+  return r.rows[0].discipline === 'EPS' && r.rows[1].discipline === 'MA'; });
+const ensEps6 = (await un(`select e.id from enseignements e join matieres m on m.id=e.matiere_id where e.classe_id='${cl6}' and m.code='EPS'`))?.id;
+await test('pédagogie : données d’un enseignement (programme en vigueur, socle du cycle, droits)', async () => {
+  const r = await as('prof', `select donnees_pedagogie('${ensEps}') d`); const d = r.res?.rows?.[0]?.d;
+  const r2 = await as('prof2', `select donnees_pedagogie('${ensEps}') d`); const d2 = r2.res?.rows?.[0]?.d;
+  const r3 = await as('eleve', `select donnees_pedagogie('${ensEps}')`);
+  return r.ok && d.discipline === 'EPS' && d.programme.reference === 'BO n° 31 du 30-7-2020' && d.competences.length >= 8 && d.competences.some(k => k.code === 'D1.4') && d.enseignement.peut_editer === true && r2.ok && d2.enseignement.peut_editer === false && !r3.ok; });
+let seqId;
+await test('progression : le professeur ajoute une séquence rattachée au programme et au socle ; pas un collègue', async () => {
+  const pid = (await un(`select id from programme_en_vigueur('EPS', '5e', 2026)`)).id, k = (await un(`select id from competences where cycle=4 and code='D1.4'`)).id;
+  const a = await as('prof', `insert into sequences(enseignement_id, programme_id, titre, partie_programme, competences, date_debut, date_fin, nb_seances) values ('${ensEps}', '${pid}', 'Demi-fond', 'Produire une performance optimale, mesurable à une échéance donnée', '{${k}}', '2026-09-07', '2026-10-16', 10) returning id, statut`);
+  seqId = a.res?.rows?.[0]?.id;
+  const b = await as('prof2', `insert into sequences(enseignement_id, titre) values ('${ensEps}', 'Intrus')`);
+  const c = await as('prof', `insert into sequences(enseignement_id, titre, statut) values ('${ensEps}', 'Auto-validée', 'validee')`);
+  const p6 = (await un(`select id from programme_en_vigueur('EPS', '6e', 2026)`)).id;
+  const d = await as('prof', `insert into sequences(enseignement_id, titre, programme_id) values ('${ensEps}', 'Mauvais niveau', '${p6}')`);
+  return a.ok && a.res.rows[0].statut === 'brouillon' && !b.ok && !c.ok && /direction/.test(c.err) && !d.ok && /niveau/.test(d.err); });
+await test('progression : soumise, reprise demandée avec un commentaire, puis validée ; modifiée ensuite, elle repasse en brouillon', async () => {
+  const a = await as('prof', `select soumettre_progression('${ensEps}') n`);
+  const b = await as('dir', `select valider_progression('${ensEps}', 'a_revoir', '')`);
+  const c = await as('dir', `select valider_progression('${ensEps}', 'a_revoir', 'Préciser l''évaluation finale')`);
+  const x = await un(`select statut, commentaire_direction from sequences where id='${seqId}'`);
+  const d = await as('prof', `update sequences set commentaire_direction='effacé' where id='${seqId}'`); const y = await un(`select commentaire_direction from sequences where id='${seqId}'`);
+  await as('prof', `select soumettre_progression('${ensEps}')`);
+  const e = await as('prof', `select valider_progression('${ensEps}', 'validee', null)`);
+  const f = await as('dir', `select valider_progression('${ensEps}', 'validee', null) n`);
+  const z = await un(`select statut from sequences where id='${seqId}'`);
+  await as('prof', `update sequences set nb_seances=12 where id='${seqId}'`); const w = await un(`select statut from sequences where id='${seqId}'`);
+  return a.ok && a.res.rows[0].n === 1 && !b.ok && c.ok && x.statut === 'a_revoir' && x.commentaire_direction === 'Préciser l\'évaluation finale' && y.commentaire_direction === 'Préciser l\'évaluation finale'
+    && !e.ok && f.ok && z.statut === 'validee' && w.statut === 'brouillon'; });
+await test('alertes : pas de progression, progression sur un programme plus en vigueur, nouveau programme à la rentrée prochaine', async () => {
+  await db.exec(`insert into programmes_officiels(discipline, niveau, libelle, reference, rentree_debut, rentree_fin, officiel) values ('EPS', '5e', 'Ancien test', 'BO ancien test', 2016, 2025, false)`);
+  const old = (await un(`select id from programmes_officiels where reference='BO ancien test'`)).id;
+  await db.exec(`insert into sequences(enseignement_id, programme_id, titre) values ('${ensEps}', '${old}', 'Séquence sur l''ancien texte')`);
+  const r = await as('dir', `select * from alertes_programmes()`); const l = r.res.rows;
+  const p = await as('prof', `select * from alertes_programmes()`);
+  await db.exec(`delete from sequences where titre='Séquence sur l''ancien texte'; delete from programmes_officiels where reference='BO ancien test'`);
+  return r.ok && l.some(x => x.enseignement_id === ensMath && /Pas encore de progression/.test(x.message)) && l.some(x => x.enseignement_id === ensEps && x.gravite === 'grave' && /BO ancien test/.test(x.message))
+    && (!ensEps6 || l.some(x => x.enseignement_id === ensEps6 && /Nouveau programme à la rentrée 2027 en 6e : BO n° 22 du 28-5-2026/.test(x.message)))
+    && p.ok && p.res.rows.every(x => x.enseignement_id === ensEps); });
+let ficheId;
+await test('fiches : le professeur crée sa fiche (auteur noté, matière et niveau complétés) ; un collègue ne la voit pas tant qu’elle n’est pas partagée', async () => {
+  const a = await as('prof', `insert into fiches(enseignement_id, sequence_id, titre, objectifs, deroule, duree_min, documents) values ('${ensEps}', '${seqId}', 'Séance 1 : test VMA', 'Estimer sa VMA', 'Échauffement 15 min ; test 20 min ; retour au calme', 55, '[{"titre":"Barème","url":"https://exemple.fr/bareme.pdf"}]') returning id, auteur_nom, niveau`);
+  ficheId = a.res?.rows?.[0]?.id;
+  const b = await as('prof2', `select * from fiches where id='${ficheId}'`);
+  const c = await as('prof', `insert into fiches(titre, documents) values ('Mauvais lien', '[{"titre":"x","url":"javascript:alert(1)"}]')`);
+  return a.ok && a.res.rows[0].auteur_nom === 'Test Benali' && a.res.rows[0].niveau === '5e' && b.res.rows.length === 0 && !c.ok && /lien web/.test(c.err); });
+await test('bibliothèque : fiche partagée lue par un collègue, qui la copie dans ses fiches (il en devient l’auteur) ; il ne modifie pas l’originale', async () => {
+  await as('prof', `update fiches set partagee=true where id='${ficheId}'`);
+  const a = await as('prof2', `select titre from fiches where id='${ficheId}'`);
+  const b = await as('prof2', `select copier_fiche('${ficheId}') id`); const nid = b.res?.rows?.[0]?.id;
+  const c = await un(`select auteur, partagee, titre from fiches where id='${nid}'`);
+  const d = await as('prof2', `update fiches set titre='Modifié' where id='${ficheId}' returning id`);
+  return a.res.rows.length === 1 && b.ok && c.auteur === U.prof2 && c.partagee === false && c.titre === 'Séance 1 : test VMA' && (!d.ok || d.res.rows.length === 0); });
+const coursPasse = (await db.query(`insert into cours(enseignement_id, debut, fin) values ('${ensEps}', now() - interval '2 hours', now() - interval '65 minutes'), ('${ensEps}', now() + interval '1 day', now() + interval '1 day 55 minutes') returning id`)).rows.map(x => x.id);
+await test('cahier de textes : le professeur écrit contenu et devoirs ; visible à la fin du cours ; pas par un collègue', async () => {
+  const a = await as('prof', `select ecrire_cahier('${coursPasse[0]}', 'Test VMA réalisé', 'Relire la fiche d''échauffement', (now() + interval '3 days')::date, '${ficheId}') c`);
+  const b = await as('prof', `select ecrire_cahier('${coursPasse[1]}', 'Séance prévue', 'Apporter une gourde', null) c`);
+  const x = await un(`select ct.visible_a = c.fin ok from cahier_textes ct join cours c on c.id = ct.cours_id where ct.cours_id='${coursPasse[1]}'`);
+  const c = await as('prof2', `select ecrire_cahier('${coursPasse[0]}', 'Intrus', null)`);
+  const d = await as('prof', `select ecrire_cahier('${coursPasse[0]}', 'x', 'y', '2020-01-01')`);
+  return a.ok && b.ok && x.ok === true && !c.ok && !d.ok && /après le cours/.test(d.err); });
+await test('cahier de textes : un élève de la classe voit le cours terminé, pas celui à venir ; un cours reporté décale la visibilité', async () => {
+  const a = await as('eleve', `select cours_id, contenu from cahier_textes`);
+  const b = await as('eleve', `select cahier_eleve('${sarah}', (now() - interval '7 days')::date, (now() + interval '7 days')::date) c`); const l = b.res?.rows?.[0]?.c || [];
+  const e2 = await as('eleve2', `select cahier_eleve('${sarah}', (now() - interval '7 days')::date, (now() + interval '7 days')::date)`);
+  await db.exec(`update cours set debut = now() - interval '30 minutes', fin = now() + interval '25 minutes' where id='${coursPasse[0]}'`);
+  const c = await as('eleve', `select cours_id from cahier_textes`);
+  await db.exec(`update cours set debut = now() - interval '2 hours', fin = now() - interval '65 minutes' where id='${coursPasse[0]}'`);
+  return a.ok && a.res.rows.length === 1 && a.res.rows[0].cours_id === coursPasse[0] && l.length === 1 && l[0].devoirs === 'Relire la fiche d\'échauffement' && l[0].matiere
+    && !e2.ok && c.res.rows.length === 0; });
+await test('cahier de textes : vider le contenu et les devoirs supprime l’entrée', async () => {
+  await as('prof', `select ecrire_cahier('${coursPasse[1]}', '', '')`); const n = await un(`select count(*)::int n from cahier_textes where cours_id='${coursPasse[1]}'`); return n.n === 0; });
+await test('espace pédagogique : fermé aux visiteurs sans connexion (avant le mode test)', async () => {
+  const a = await as('anon', `select * from sequences`); const b = await as('anon', `select donnees_pedagogie('${ensEps}')`); const c = await as('anon', `select * from programmes_officiels`);
+  return (!a.ok || a.res.rows.length === 0) && !b.ok && (!c.ok || c.res.rows.length === 0); });
 // ---------- Étape 6, compléments : semaines A/B, indisponibilités par les professeurs, reports et échanges ----------
 await test('semaines A/B : deux cours d’une classe au même créneau en semaine A et B, oui ; tous deux en A, ou A + chaque semaine, non', async () => {
   await db.exec(`update enseignements set bloc=1 where id='${ensEps}'`);
@@ -992,6 +1089,12 @@ await test('accès libre : reports, échanges, droits et semaine A/B utilisables
   const a = await as('anon', `select reporter_cours('${coursA[2]}', '2027-02-08 09:00+01')`); const b = await as('anon', `select mes_droits_edt() d`); const c = await as('anon', `select edt_semaine_de('2027-01-04') s`);
   const d = await as('anon', `insert into edt_regles(cible_type, cible_id, jour) values ('professeur', '${U.prof}', 2) returning id`);
   return a.ok && b.ok && c.ok && d.ok; });
+await test('accès libre : l’espace pédagogique est utilisable sans connexion (données, séquence, fiche, cahier, alertes)', async () => {
+  const a = await as('anon', `select donnees_pedagogie('${ensMath}') d`); const b = await as('anon', `insert into sequences(enseignement_id, titre) values ('${ensMath}', 'Libre') returning id`);
+  const c = await as('anon', `insert into fiches(enseignement_id, titre) values ('${ensMath}', 'Fiche libre') returning id`);
+  const d = await as('anon', `select ecrire_cahier('${coursPasse[1]}', 'Libre', null)`); const e = await as('anon', `select * from alertes_programmes()`);
+  const f = await as('anon', `select soumettre_progression('${ensMath}')`); const g = await as('anon', `select valider_progression('${ensMath}', 'validee')`);
+  return a.ok && b.ok && c.ok && d.ok && e.ok && f.ok && g.ok; });
 await test('accès libre : les réglages sont lisibles et modifiables sans connexion (mode test)', async () => {
   const a = await as('anon', `select valeur from parametres where cle='mentions_bulletin'`);
   const b = await as('anon', `update parametres set valeur='17' where cle='note_seuil_haut' returning cle`);
@@ -1002,6 +1105,7 @@ await test('après le retrait : réglages fermés sans connexion', async () => {
 await test('après le retrait : plus de conseil de classe sans connexion', async () => {
   const p = await as('anon', 'select * from photos_eleves'); if (p.ok && p.res.rows.length) return 'photos encore visibles';
   const t = await as('anon', 'select edt_donnees()'); if (t.ok) return 'emploi du temps encore ouvert';
+  const q = await as('anon', 'select * from sequences'); if (q.ok && q.res.rows.length) return 'progressions encore visibles';
   const a = await as('anon', 'select * from conseils'); const b = await as('anon', `select ouvrir_conseil('${cl5}', '${T1}')`);
   return (!a.ok || a.res.rows.length === 0) && !b.ok; });
 await test('après le retrait : plus de notes ni de moyennes sans connexion, et les droits par rôle reviennent', async () => {
