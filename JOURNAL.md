@@ -157,3 +157,12 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Écran **Emploi du temps** (`app/edt.js`) : Grille (par classe / professeur / salle, clic sur une séance puis sur une case verte pour la déplacer, verrouiller, changer de salle, conflits affichés, impression), Générer, Contraintes (heures et durée des séances, salle imposée, groupe ; indisponibilités et préférences ; salles ; grille horaire ; maximum par jour), Publier (avec confirmation).
 - Tests : `test:db` 197/197, `test:edt` 13/13 (collège fictif de 4 classes, 109 h, gymnase le mercredi), `test:ecrans` 172/172. Cache `lc-app-v16`, `edt.js?v=1`, `edt-solveur.js?v=1`.
 - **Pour installer** : appliquer `0016` dans l'éditeur SQL, relancer `acces_libre.sql` en entier. Points 25 à 27 pour le directeur.
+
+## 2026-11-29 — Étape 6, compléments (décisions d'Ahmed)
+- **Semaines A/B** : une demi-heure hebdomadaire (ex. 1,5 h) devient une heure une semaine sur deux ; deux séances « semaine A » et « semaine B » peuvent partager un créneau. Base : `edt_seances.semaine`, `edt_semaine_de(date)` (comptée depuis le lundi de référence `edt_semaine_a`, semaines de vacances non comptées), contrôle des conflits semaine par semaine, publication filtrée. Générateur : position « semaine B » pour les séances alternées. Grille : badge « Sem. A / B », semaine en cours affichée.
+- **Horaires** : fixés par le directeur (Contraintes › Grille horaire, réservé à la direction) ; pas de préférence « commencer tôt ».
+- **Indisponibilités** : le professeur saisit les siennes (« Mes indisponibilités »), la vie scolaire peut les saisir pour lui ; saisie tracée (« saisie par … »), nouvelles mises en avant. RLS revue sur `edt_regles`, `mes_droits_edt()`.
+- **Mon emploi du temps** : un professeur arrive directement sur sa grille.
+- **Échanges / reports** : la direction échange deux séances de la grille (`echanger_seances`) ; onglet **Semaine / Ma semaine** (vrais cours) : le professeur (ou la vie scolaire, la direction) reporte un cours (`reporter_cours`, date d'origine gardée) ou échange deux de ses cours (`echanger_cours`) ; conflits refusés (`conflit_cours`), plus possible après l'appel validé ; « Changements récents » pour la vie scolaire.
+- Migration `0017_edt_complements.sql`. Tests : `test:db` 209/209, `test:edt` 17/17, `test:ecrans` 180/180. Cache `lc-app-v17`, `edt.js?v=2`, `edt-solveur.js?v=2`.
+- **Pour installer** : appliquer `0017`, relancer `acces_libre.sql` en entier. Points 25 à 29 mis à jour pour le directeur.

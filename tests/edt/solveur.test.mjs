@@ -24,14 +24,14 @@ function verifier(D, seances) {
   const err = [], occ = new Map(), parJour = new Map();
   for (const s of seances) { const e = D.enseignements.find(x => x.id === s.enseignement_id), L = s.duree || e.bloc; let i = idx.get(s.creneau_id);
     for (let k = 0; k < L; k++) { const c = sl[i + k]; if (!c || (k && (c.jour !== sl[i].jour || m(c.debut) - m(sl[i + k - 1].fin) > 20))) { err.push('bloc ' + e.id); break; }
-      for (const [t, v] of [['c', e.classe_id], ['p', e.professeur_id], ['s', s.salle_id || e.salle_id]]) { if (!v) continue; const key = t + v + c.id; if (occ.has(key)) err.push(`conflit ${t} ${v} ${c.id}`); occ.set(key, 1); }
+      for (const w of s.semaine ? [s.semaine] : ['A', 'B']) for (const [t, v] of [['c', e.classe_id], ['p', e.professeur_id], ['s', s.salle_id || e.salle_id]]) { if (!v) continue; const key = t + v + c.id + w; if (occ.has(key)) err.push(`conflit ${t} ${v} ${c.id} ${w}`); occ.set(key, 1); }
       for (const r of D.regles.filter(r => r.obligatoire)) if ((r.jour == null || r.jour === c.jour) && (!r.debut || (m(c.debut) < m(r.fin) && m(c.fin) > m(r.debut))) &&
         ((r.cible_type === 'professeur' && r.cible_id === e.professeur_id) || (r.cible_type === 'classe' && r.cible_id === e.classe_id) || (r.cible_type === 'salle' && r.cible_id === (s.salle_id || e.salle_id)))) err.push('indispo ' + e.id + ' ' + c.id);
-      const kj = e.classe_id + e.matiere_id + c.jour; parJour.set(kj, (parJour.get(kj) || 0) + 1); } }
+      for (const w of s.semaine ? [s.semaine] : ['A', 'B']) { const kj = e.classe_id + e.matiere_id + c.jour + w; parJour.set(kj, (parJour.get(kj) || 0) + 1); } } }
   for (const [k, v] of parJour) if (v > D.max_matiere_jour) err.push('matiere/jour ' + k);
   return err;
 }
-const heuresPlacees = (D, r) => r.seances.reduce((a, s) => a + (s.duree || D.enseignements.find(e => e.id === s.enseignement_id).bloc), 0);
+const heuresPlacees = (D, r) => r.seances.reduce((a, s) => a + (s.duree || D.enseignements.find(e => e.id === s.enseignement_id).bloc) * (s.semaine ? 0.5 : 1), 0);
 const trousClasses = (D, seances) => { let t = 0; const sl = [...D.creneaux].sort((a, b) => a.jour - b.jour || a.debut.localeCompare(b.debut));
   D.classes.forEach(c => [1, 2, 3, 4, 5].forEach(j => { const jr = sl.filter(x => x.jour === j), occ = new Set();
     seances.forEach(s => { const e = D.enseignements.find(x => x.id === s.enseignement_id); if (e.classe_id !== c.id) return; const i = jr.findIndex(x => x.id === s.creneau_id); if (i < 0) return; for (let k = 0; k < (s.duree || e.bloc); k++) occ.add(i + k); });
@@ -75,4 +75,13 @@ const libres = S.creneauxLibres(D, vs, cible.id);
 const occupe6e = vs.filter(s => s.enseignement_id.startsWith('cl0-') && s !== cible).map(s => s.creneau_id);
 ok('créneaux libres proposés : ni la classe ni le professeur déjà occupés', libres.length > 0 && !libres.some(c => occupe6e.includes(c)) && libres.every(c => verifier(D, vs.map(s => s === cible ? { ...s, creneau_id: c } : s)).length === 0));
 const ev = S.evaluer(D, vs); ok('évaluation d’une version enregistrée (coût sans pénalité de non-placement)', typeof ev.cout === 'number' && ev.detail.nonPlacees === 0);
+// 8) Semaines A/B : 1,5 h = 1 h chaque semaine + 1 h une semaine sur deux ; deux demi-heures peuvent partager un créneau
+D = base(); D.enseignements.filter(e => ['SV', 'PC', 'TE'].includes(e.matiere_id) && e.classe_id !== 'cl0').forEach(e => { e.heures_hebdo = 1.5; });
+r = S.generer(D, { graine: 21, dureeMs: 2500 });
+const alt = r.seances.filter(s => s.semaine);
+ok('semaines A/B : 1,5 h placée en 1 h chaque semaine + 1 h en semaine A ou B, tout placé', r.nonPlacees.length === 0 && alt.length === 9 && alt.every(s => ['A', 'B'].includes(s.semaine)) && heuresPlacees(D, r) === D.enseignements.reduce((a, e) => a + e.heures_hebdo, 0), JSON.stringify([alt.length, r.nonPlacees]));
+ok('semaines A/B : aucune contrainte violée, semaine par semaine', verifier(D, r.seances).length === 0, verifier(D, r.seances).slice(0, 3).join(' | '));
+const dg2 = S.diagnostiquer(D); ok('semaines A/B : le diagnostic compte les demi-heures', dg2.alternees === 9 && !dg2.messages.some(m => /arrondies/.test(m.texte)));
+const vs2 = r.seances.map((s, i) => ({ ...s, id: 'x' + i })), ab = vs2.find(s => s.semaine === 'A') || vs2.find(s => s.semaine);
+ok('semaines A/B : créneaux libres d’une séance en semaine A ou B calculés pour sa semaine', S.creneauxLibres(D, vs2, ab.id).length > 0);
 console.log(`${n - ko}/${n} tests du générateur réussis`); process.exit(ko ? 1 : 0);

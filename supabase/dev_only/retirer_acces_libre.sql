@@ -86,6 +86,8 @@ revoke all on public.conseils, public.conseil_eleves from anon;
 revoke all on public.photos_eleves from anon;
 revoke execute on function public.edt_donnees(uuid), public.controler_edt(uuid), public.enregistrer_edt(uuid, text, jsonb, jsonb),
   public.modifier_seance(uuid, uuid, uuid, boolean, boolean), public.publier_edt(uuid, date, date) from anon;
+revoke execute on function public.edt_semaine_de(date), public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
+  public.reporter_cours(uuid, timestamptz, text), public.echanger_cours(uuid, uuid, text) from anon;
 revoke all on public.salles, public.creneaux, public.edt_regles, public.edt_versions, public.edt_seances from anon;
 
 -- ---- Réglages ----

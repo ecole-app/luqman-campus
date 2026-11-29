@@ -28,6 +28,7 @@ await db.exec(readFileSync(new URL('../migrations/0013_bilan_fin_de_cycle.sql', 
 await db.exec(readFileSync(new URL('../migrations/0014_conseil_de_classe.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0015_photos_eleves.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0016_emploi_du_temps.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0017_edt_complements.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -708,7 +709,7 @@ const sea = (ens, c, x = {}) => ({ enseignement_id: ens, creneau_id: c, ...x });
 const enr = (user, v, l, nom = 'Test') => as(user, `select enregistrer_edt(${v ? `'${v}'` : 'null'}, '${nom}', '${JSON.stringify(l)}'::jsonb) id`);
 let edtV;
 await test('edt : grille de départ (7 créneaux lundi, mardi, jeudi, vendredi ; mercredi matin) et données lues par le personnel', async () => {
-  const r = await as('prof', `select edt_donnees() d`); const d = r.res?.rows?.[0]?.d;
+  const r = await as('prof', `select edt_donnees() d`); if (!r.ok) return r.err; const d = r.res?.rows?.[0]?.d;
   return r.ok && d.creneaux.length === 32 && d.creneaux.filter(c => c.jour === 3).length === 4 && d.enseignements.some(e => e.id === ensEps && e.bloc === 1) && d.max_matiere_jour === 2 && d.annee && Array.isArray(d.versions); });
 await test('edt : fermé aux élèves et aux visiteurs sans connexion', async () => {
   const a = await as('eleve', `select edt_donnees()`); const b = await as('anon', `select edt_donnees()`); const c = await as('anon', `select * from creneaux`);
@@ -788,6 +789,74 @@ await test('edt : une séance peut être plus courte que le bloc (EPS 3 h = 2 h 
   return a.ok && o.rows.map(x => x.n).join(',') === '1,1,2'; });
 await test('edt : publication refusée avec des dates invalides', async () => {
   const a = await as('dir', `select publier_edt('${edtV}', '2027-01-15', '2027-01-04')`); return !a.ok && /Dates/.test(a.err); });
+// ---------- Étape 6, compléments : semaines A/B, indisponibilités par les professeurs, reports et échanges ----------
+await test('semaines A/B : deux cours d’une classe au même créneau en semaine A et B, oui ; tous deux en A, ou A + chaque semaine, non', async () => {
+  await db.exec(`update enseignements set bloc=1 where id='${ensEps}'`);
+  const a = await enr('dir', edtV, [sea(ensEps, L8, { semaine: 'A' }), sea(ensMath, L8, { semaine: 'B' })]);
+  const b = await enr('dir', edtV, [sea(ensEps, L8, { semaine: 'A' }), sea(ensMath, L8, { semaine: 'A' })]);
+  const c = await enr('dir', edtV, [sea(ensEps, L8, { semaine: 'A' }), sea(ensMath, L8)]);
+  return a.ok && !b.ok && /semaine A/.test(b.err) && !c.ok; });
+await test('semaines A/B : la semaine est comptée depuis le lundi de référence, les semaines de vacances ne comptent pas', async () => {
+  await db.exec(`update parametres set valeur='"2027-01-04"' where cle='edt_semaine_a'; insert into fermetures(debut, fin, motif) values ('2027-01-11', '2027-01-15', 'Vacances test')`);
+  const r = await db.query(`select edt_semaine_de('2027-01-06') a, edt_semaine_de('2027-01-12') v, edt_semaine_de('2027-01-18') b, edt_semaine_de('2027-01-25') c`);
+  const x = r.rows[0]; return x.a === 'A' && x.b === 'B' && x.c === 'A'; });
+await test('semaines A/B : la publication ne crée les cours « semaine A » que les semaines A', async () => {
+  const a = await enr('dir', edtV, [sea(ensEps, L8, { semaine: 'A' }), sea(ensMath, L8, { semaine: 'B' })]);
+  const r = await as('dir', `select publier_edt('${edtV}', '2027-01-04', '2027-01-29') n`);
+  const c = await db.query(`select e.id ens, to_char(c.debut at time zone 'Europe/Paris', 'YYYY-MM-DD') d from cours c join enseignements e on e.id=c.enseignement_id where c.edt_version_id='${edtV}' order by c.debut`);
+  await db.exec(`delete from fermetures where motif='Vacances test'; update parametres set valeur='null' where cle='edt_semaine_a'`);
+  const eps = c.rows.filter(x => x.ens === ensEps).map(x => x.d).join(','), mat = c.rows.filter(x => x.ens === ensMath).map(x => x.d).join(',');
+  return a.ok && r.ok && eps.includes('2027-01-04') && eps.includes('2027-01-25') && !eps.includes('2027-01-18') && mat.includes('2027-01-18') && !mat.includes('2027-01-25') && !mat.includes('2027-01-04'); });
+await test('échange de deux séances (direction) ; refusé s’il crée un conflit', async () => {
+  const a = await enr('dir', edtV, [sea(ensEps, L8), sea(ensMath, L13)]);
+  const ids = (await db.query(`select s.id, s.enseignement_id e from edt_seances s where s.version_id='${edtV}'`)).rows; const se = ids.find(x => x.e === ensEps).id, sm = ids.find(x => x.e === ensMath).id;
+  const b = await as('dir', `select echanger_seances('${se}', '${sm}')`);
+  const x = await un(`select creneau_id from edt_seances where id='${se}'`);
+  await db.exec(`insert into edt_regles(cible_type, cible_id, jour, obligatoire, motif) values ('classe', '${cl5}', 1, true, 'Test échange')`);
+  const c = await as('dir', `select echanger_seances('${se}', '${sm}')`); const y = await un(`select creneau_id from edt_seances where id='${se}'`);
+  await db.exec(`delete from edt_regles where motif='Test échange'`);
+  const d = await as('prof', `select echanger_seances('${se}', '${sm}')`);
+  return a.ok && b.ok && x.creneau_id === L13 && !c.ok && y.creneau_id === L13 && !d.ok; });
+await test('indisponibilités : le professeur saisit et retire les siennes ; pas celles d’un collègue, ni pour une classe', async () => {
+  await db.exec(`delete from edt_regles`);
+  const a = await as('prof', `insert into edt_regles(cible_type, cible_id, jour, obligatoire, motif) values ('professeur', '${U.prof}', 3, true, 'Formation') returning id, created_by`);
+  const b = await as('prof', `insert into edt_regles(cible_type, cible_id, jour) values ('professeur', '${U.prof2}', 3)`);
+  const c = await as('prof', `insert into edt_regles(cible_type, cible_id, jour) values ('classe', '${cl5}', 3)`);
+  const d = await as('prof', `delete from edt_regles where id='${a.res?.rows?.[0]?.id}' returning id`);
+  return a.ok && a.res.rows[0].created_by === U.prof && !b.ok && !c.ok && d.ok && d.res.rows.length === 1; });
+await test('indisponibilités : la vie scolaire les saisit pour un professeur (saisie tracée) ; un élève non', async () => {
+  const a = await as('vs2', `insert into edt_regles(cible_type, cible_id, jour, debut, fin, obligatoire, motif) values ('professeur', '${U.prof}', 5, '13:30', '16:30', false, 'Rendez-vous médical') returning id`);
+  const d = await as('dir', `select edt_donnees() d`); const r = d.res.rows[0].d.regles.find(x => x.motif === 'Rendez-vous médical');
+  const e = await as('eleve', `insert into edt_regles(cible_type, cible_id, jour) values ('professeur', '${U.prof}', 2)`);
+  await db.exec(`delete from edt_regles`);
+  return a.ok && r && r.saisi_par && r.created_at && !e.ok; });
+await test('mes droits : direction, vie scolaire, professeur', async () => {
+  const a = (await as('dir', `select mes_droits_edt() d`)).res.rows[0].d, b = (await as('vs2', `select mes_droits_edt() d`)).res.rows[0].d, c = (await as('prof', `select mes_droits_edt() d`)).res.rows[0].d;
+  return a.admin === true && b.admin === false && b.vie_scolaire === true && c.vie_scolaire === false && c.personnel === true && c.profil_id === U.prof; });
+const coursA = (await db.query(`insert into cours(enseignement_id, debut, fin) values ('${ensEps}', '2027-02-01 08:00+01', '2027-02-01 08:55+01'), ('${ensEps}', '2027-02-02 10:10+01', '2027-02-02 11:05+01'), ('${ensMath}', '2027-02-01 09:00+01', '2027-02-01 09:55+01') returning id`)).rows.map(x => x.id);
+await test('report : le professeur déplace son cours vers un moment libre (date d’origine gardée)', async () => {
+  const a = await as('prof', `select reporter_cours('${coursA[0]}', '2027-02-03 08:00+01', 'Sortie scolaire')`);
+  const x = await un(`select to_char(debut at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') d, to_char(report_de at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') o, motif_report from cours where id='${coursA[0]}'`);
+  return a.ok && x.d === '2027-02-03 08:00' && x.o === '2027-02-01 08:00' && x.motif_report === 'Sortie scolaire'; });
+await test('report : refusé s’il tombe sur un autre cours de la classe (rien ne change), un jour fermé, ou par un collègue', async () => {
+  const a = await as('prof', `select reporter_cours('${coursA[0]}', '2027-02-01 09:20+01')`);
+  const x = await un(`select to_char(debut at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') d from cours where id='${coursA[0]}'`);
+  await db.exec(`insert into fermetures(debut, fin, motif) values ('2027-02-05', '2027-02-05', 'Fermé test')`);
+  const b = await as('prof', `select reporter_cours('${coursA[0]}', '2027-02-05 08:00+01')`);
+  await db.exec(`delete from fermetures where motif='Fermé test'`);
+  const c = await as('prof2', `select reporter_cours('${coursA[0]}', '2027-02-04 08:00+01')`);
+  return !a.ok && /conflit avec 5e A/.test(a.err) && x.d === '2027-02-03 08:00' && !b.ok && /fermé/.test(b.err) && !c.ok; });
+await test('report : la vie scolaire peut déplacer le cours d’un professeur ; plus possible une fois l’appel validé', async () => {
+  const a = await as('vs2', `select reporter_cours('${coursA[0]}', '2027-02-04 08:00+01')`);
+  await db.exec(`insert into appels(cours_id, valide_a) values ('${coursA[1]}', now())`);
+  const b = await as('prof', `select reporter_cours('${coursA[1]}', '2027-02-04 13:30+01')`);
+  await db.exec(`delete from appels where cours_id='${coursA[1]}'`);
+  return a.ok && !b.ok && /appel/.test(b.err); });
+await test('échange : le professeur échange deux de ses cours ; refusé sur le cours d’un collègue', async () => {
+  const a = await as('prof', `select echanger_cours('${coursA[0]}', '${coursA[1]}')`);
+  const x = (await db.query(`select id, to_char(debut at time zone 'Europe/Paris', 'MM-DD HH24:MI') d, motif_report from cours where id in ('${coursA[0]}','${coursA[1]}')`)).rows;
+  const b = await as('prof', `select echanger_cours('${coursA[0]}', '${coursA[2]}')`);
+  return a.ok && x.find(r => r.id === coursA[0]).d === '02-02 10:10' && x.find(r => r.id === coursA[1]).d === '02-04 08:00' && x.every(r => r.motif_report) && !b.ok; });
 // ---------- Étape 5 : conseil de classe ----------
 let conseil5;
 await test('conseil : le professeur principal ouvre le conseil ; le rouvrir rend le même conseil', async () => {
@@ -913,6 +982,10 @@ await test('accès libre : l’emploi du temps est utilisable sans connexion (do
   const c = await as('anon', `select modifier_seance('${s}', '${L8}')`); const d = await as('anon', `select * from controler_edt('${v}')`);
   const e = await as('anon', `insert into salles(nom) values ('Salle libre') returning id`);
   return a.ok && b.ok && c.ok && d.ok && d.res.rows.length === 0 && e.ok; });
+await test('accès libre : reports, échanges, droits et semaine A/B utilisables sans connexion', async () => {
+  const a = await as('anon', `select reporter_cours('${coursA[2]}', '2027-02-08 09:00+01')`); const b = await as('anon', `select mes_droits_edt() d`); const c = await as('anon', `select edt_semaine_de('2027-01-04') s`);
+  const d = await as('anon', `insert into edt_regles(cible_type, cible_id, jour) values ('professeur', '${U.prof}', 2) returning id`);
+  return a.ok && b.ok && c.ok && d.ok; });
 await test('accès libre : les réglages sont lisibles et modifiables sans connexion (mode test)', async () => {
   const a = await as('anon', `select valeur from parametres where cle='mentions_bulletin'`);
   const b = await as('anon', `update parametres set valeur='17' where cle='note_seuil_haut' returning cle`);

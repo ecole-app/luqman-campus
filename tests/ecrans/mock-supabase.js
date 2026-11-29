@@ -57,6 +57,7 @@
     in(c, v) { this.f.push(r => v.includes(get(r, c))); return this; }
     is(c, v) { this.f.push(r => (get(r, c) ?? null) === v); return this; }
     or() { return this; }
+    not(c, op, v) { if (op === 'is') this.f.push(r => (get(r, c) ?? null) !== v); return this; }
     order(c, o) { this.ord = [c, o && o.ascending === false ? -1 : 1]; return this; }
     limit(n) { this.lim = n; return this; }
     maybeSingle() { this.single = true; return this; }
@@ -195,19 +196,26 @@
         statut: (DB.bulletins_periode.find(b => b.classe_id === p_classe && b.periode_id === p_periode) || {}).statut || 'ouvert', afficher_rang: true, moyenne_classe: gm.length ? r2(gm.reduce((a, b) => a + b, 0) / gm.length) : null, enseignements: ens, eleves }; },
     edt_donnees() {
       const an = DB.annees_scolaires[0], mx = (DB.parametres.find(p => p.cle === 'edt_max_matiere_jour') || {}).valeur || 2;
-      return { annee: { id: an.id, libelle: an.libelle, debut: '2026-09-01', fin: '2027-07-04' }, max_matiere_jour: Number(mx),
+      return { annee: { id: an.id, libelle: an.libelle, debut: '2026-09-01', fin: '2027-07-04' }, max_matiere_jour: Number(mx), semaine_courante: 'A',
         creneaux: DB.creneaux.map(c => ({ ...c })), salles: DB.salles.filter(x => x.actif !== false).map(x => ({ ...x })), classes: DB.classes.map(c => ({ id: c.id, nom: c.nom, niveau: c.niveau })),
         matieres: DB.matieres.map(m => ({ ...m })), groupes: DB.groupes.map(g => ({ ...g })), professeurs: [{ id: 'p2', nom: 'Julie Martin' }],
         enseignements: DB.enseignements.map(e => ({ id: e.id, classe_id: e.classe_id, matiere_id: e.matiere_id, professeur_id: e.professeur_id, heures_hebdo: e.heures_hebdo, bloc: e.bloc || 1, groupe_id: e.groupe_id || null, salle_id: e.salle_id || null })),
-        regles: DB.edt_regles.map(r => ({ obligatoire: true, poids: 3, motif: null, jour: null, debut: null, fin: null, ...r })),
+        regles: DB.edt_regles.map(r => ({ obligatoire: true, poids: 3, motif: null, jour: null, debut: null, fin: null, created_at: r.created_at || now(), saisi_par: r.saisi_par || null, ...r })),
         versions: DB.edt_versions.map(v => ({ ...v, seances: DB.edt_seances.filter(x => x.version_id === v.id).map(x => ({ ...x })) })) };
     },
     controler_edt() { return DB.__conflits || []; },
+    mes_droits_edt() { return DB.__droitsEdt || { admin: true, vie_scolaire: true, personnel: true, profil_id: null }; },
+    echanger_seances({ p_a, p_b }) { const a = DB.edt_seances.find(x => x.id === p_a), b = DB.edt_seances.find(x => x.id === p_b); [a.creneau_id, b.creneau_id] = [b.creneau_id, a.creneau_id]; [a.semaine, b.semaine] = [b.semaine, a.semaine]; return null; },
+    reporter_cours({ p_cours, p_debut, p_motif }) { const c = DB.cours.find(x => x.id === p_cours); const d = new Date(c.fin) - new Date(c.debut);
+      c.report_de = c.report_de || c.debut; c.debut = p_debut; c.fin = new Date(new Date(p_debut).getTime() + d).toISOString(); c.motif_report = p_motif || c.motif_report || null; c.updated_at = now(); return null; },
+    echanger_cours({ p_a, p_b }) { const a = DB.cours.find(x => x.id === p_a), b = DB.cours.find(x => x.id === p_b); const da = a.debut, db = b.debut, la = new Date(a.fin) - new Date(a.debut), lb = new Date(b.fin) - new Date(b.debut);
+      a.report_de = a.report_de || da; b.report_de = b.report_de || db; a.debut = db; a.fin = new Date(new Date(db).getTime() + la).toISOString(); b.debut = da; b.fin = new Date(new Date(da).getTime() + lb).toISOString();
+      a.motif_report = b.motif_report = 'Échange de cours'; a.updated_at = b.updated_at = now(); return null; },
     enregistrer_edt({ p_version, p_nom, p_seances, p_score }) {
       let v = DB.edt_versions.find(x => x.id === p_version);
       if (!v) { v = { id: uid(), nom: p_nom, statut: 'brouillon', score: p_score, publie_du: null, publie_au: null }; DB.edt_versions.unshift(v); }
       else { v.nom = p_nom || v.nom; for (let i = DB.edt_seances.length - 1; i >= 0; i--) if (DB.edt_seances[i].version_id === v.id) DB.edt_seances.splice(i, 1); }
-      (p_seances || []).forEach(x => DB.edt_seances.push({ id: uid(), version_id: v.id, enseignement_id: x.enseignement_id, creneau_id: x.creneau_id, salle_id: x.salle_id || null, duree: x.duree || null, verrouillee: !!x.verrouillee }));
+      (p_seances || []).forEach(x => DB.edt_seances.push({ id: uid(), version_id: v.id, enseignement_id: x.enseignement_id, creneau_id: x.creneau_id, salle_id: x.salle_id || null, duree: x.duree || null, verrouillee: !!x.verrouillee, semaine: x.semaine || null }));
       return v.id; },
     modifier_seance({ p_seance, p_creneau, p_salle, p_verrouillee, p_sans_salle }) {
       const x = DB.edt_seances.find(s => s.id === p_seance); if (!x) throw new Error('Séance introuvable');
