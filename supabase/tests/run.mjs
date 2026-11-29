@@ -31,6 +31,7 @@ await db.exec(readFileSync(new URL('../migrations/0016_emploi_du_temps.sql', imp
 await db.exec(readFileSync(new URL('../migrations/0017_edt_complements.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0018_espace_pedagogique.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0019_semaines_ab_vacances.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0020_pedagogie_complements.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -884,6 +885,93 @@ await test('cahier de textes : un élève de la classe voit le cours terminé, p
     && !e2.ok && c.res.rows.length === 0; });
 await test('cahier de textes : vider le contenu et les devoirs supprime l’entrée', async () => {
   await as('prof', `select ecrire_cahier('${coursPasse[1]}', '', '')`); const n = await un(`select count(*)::int n from cahier_textes where cours_id='${coursPasse[1]}'`); return n.n === 0; });
+// ---------- Étape 7, compléments : évaluations ↔ séquences, vu / fait, fichiers des fiches, devoirs de la semaine, contrôle annuel ----------
+let evSeq;
+await test('évaluations : rattachée à une séquence de la même classe et matière, pas à celle d’une autre classe', async () => {
+  const a = await as('prof', `insert into evaluations(enseignement_id, titre, date_eval, sequence_id) values ('${ensEps}', 'Bilan demi-fond', '2026-10-15', '${seqId}') returning id, sequence_id`);
+  evSeq = a.res?.rows?.[0]?.id;
+  const autre = (await db.query(`insert into sequences(enseignement_id, titre) values ('${ensMath}', 'Séquence maths') returning id`)).rows[0].id;
+  const b = await as('prof', `update evaluations set sequence_id='${autre}' where id='${evSeq}'`);
+  const c = await as('prof', `update evaluations set sequence_id=null where id='${evSeq}' returning id`);
+  const d = await as('prof', `update evaluations set sequence_id='${seqId}' where id='${evSeq}' returning id`);
+  await db.exec(`delete from sequences where id='${autre}'`);
+  return a.ok && a.res.rows[0].sequence_id === seqId && !b.ok && /même classe/.test(b.err) && c.ok && d.ok; });
+await test('évaluations : la séquence supprimée détache l’évaluation sans la supprimer ; les données de l’enseignement la listent', async () => {
+  const l = (await as('prof', `select donnees_pedagogie('${ensEps}') d`)).res.rows[0].d.evaluations;
+  const tmp = (await db.query(`insert into sequences(enseignement_id, titre) values ('${ensEps}', 'À supprimer') returning id`)).rows[0].id;
+  await db.exec(`update evaluations set sequence_id='${tmp}' where id='${evSeq}'`); await db.exec(`delete from sequences where id='${tmp}'`);
+  const x = await un(`select sequence_id from evaluations where id='${evSeq}'`); await db.exec(`update evaluations set sequence_id='${seqId}' where id='${evSeq}'`);
+  return l.some(e => e.id === evSeq && e.sequence_id === seqId) && x.sequence_id === null; });
+await test('vu / fait : l’élève marque lui-même ; « fait » entraîne « vu » ; pas pour un autre élève, pas sans cahier, pas avant la fin du cours', async () => {
+  const a = await as('eleve', `select marquer_cahier('${coursPasse[0]}', null, true, null) r`);
+  const b = await as('eleve', `select marquer_cahier('${coursPasse[0]}', null, null, true) r`);
+  const c = await as('eleve2', `select marquer_cahier('${coursPasse[0]}', '${sarah}', true, null)`);
+  const d = await as('eleve', `select marquer_cahier('${coursPasse[1]}', null, true, null)`);
+  await as('prof', `select ecrire_cahier('${coursPasse[1]}', 'Séance prévue', 'Apporter une gourde', null)`);
+  const e = await as('eleve', `select marquer_cahier('${coursPasse[1]}', null, true, null)`);
+  const f = await as('eleve', `insert into suivi_cahier(cours_id, eleve_id, vu_le) values ('${coursPasse[1]}', '${sarah}', now())`);
+  return a.ok && a.res.rows[0].r.vu_le && !a.res.rows[0].r.fait_le && b.ok && b.res.rows[0].r.fait_le && b.res.rows[0].r.vu_le && !c.ok && !d.ok && /Rien n/.test(d.err) && !e.ok && /pas encore visible/.test(e.err) && !f.ok; });
+await test('vu / fait : le professeur voit le détail et les totaux, peut marquer pour un élève ; un collègue non ; l’élève ne voit que le sien', async () => {
+  const lina5 = (await un(`select id from eleves where classe_id='${cl5}' and id <> '${sarah}' and deleted_at is null limit 1`)).id;
+  const a = await as('prof', `select marquer_cahier('${coursPasse[0]}', '${lina5}', true, null) r`);
+  const b = await as('prof2', `select marquer_cahier('${coursPasse[0]}', '${lina5}', true, null)`);
+  const c = await as('prof', `select suivi_cahier_cours('${coursPasse[0]}') s`); const l = c.res?.rows?.[0]?.s || [];
+  const d = await as('prof', `select donnees_pedagogie('${ensEps}') d`); const cr = d.res.rows[0].d.cours.find(x => x.id === coursPasse[0]);
+  const e = await as('eleve', `select eleve_id from suivi_cahier`); const f = await as('eleve', `select suivi_cahier_cours('${coursPasse[0]}')`);
+  const g = await as('eleve', `select cahier_eleve('${sarah}', (now() - interval '7 days')::date, (now() + interval '7 days')::date) c`);
+  const x = (g.res?.rows?.[0]?.c || []).find(y => y.cours_id === coursPasse[0]);
+  return a.ok && !b.ok && c.ok && l.length >= 2 && l.find(y => y.eleve_id === sarah).fait_le && l.find(y => y.eleve_id === lina5).vu_le && !l.find(y => y.eleve_id === lina5).fait_le
+    && cr.suivi.vus === 2 && cr.suivi.faits === 1 && cr.suivi.total === l.length && e.res.rows.length === 1 && e.res.rows[0].eleve_id === sarah && !f.ok && !!x && !!x.vu_le && !!x.fait_le; });
+await test('vu / fait : « pas vu » efface le suivi', async () => {
+  const a = await as('eleve', `select marquer_cahier('${coursPasse[0]}', null, false, null) r`); const n = await un(`select count(*)::int n from suivi_cahier where eleve_id='${sarah}'`);
+  return a.ok && a.res.rows[0].r === null && n.n === 0; });
+await test('devoirs de la semaine : le personnel voit les devoirs par classe avec les évaluations de la semaine ; pas un élève', async () => {
+  const jour = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), du = new Date(Date.now() - 864e5).toISOString().slice(0, 10), au = new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 10);
+  await db.exec(`insert into evaluations(enseignement_id, titre, date_eval) values ('${ensEps}', 'Test de la semaine', '${jour}')`);
+  const a = await as('vs', `select devoirs_semaine('${du}', '${au}') d`); const d = a.res?.rows?.[0]?.d || {};
+  const b = await as('prof2', `select devoirs_semaine('${du}', '${au}', '${cl5}') d`);
+  const c = await as('eleve', `select devoirs_semaine('${du}', '${au}')`);
+  const e = await as('vs', `select devoirs_semaine('${au}', '${du}')`); const f = await as('vs', `select devoirs_semaine('2026-01-01', '2026-12-31')`);
+  const g = await as('vs', `select devoirs_semaine('${du}', '${au}', '${(await un(`select id from classes where nom <> '5e A' limit 1`)).id}') d`);
+  await db.exec(`delete from evaluations where titre='Test de la semaine'`);
+  const ligne = (d.devoirs || []).find(x => x.cours_id === coursPasse[0]);
+  return a.ok && ligne && ligne.devoirs === 'Relire la fiche d\'échauffement' && ligne.classe === '5e A' && ligne.total >= 2 && ligne.vus === 1 && ligne.faits === 0
+    && (d.devoirs || []).some(x => x.cours_id === coursPasse[1]) && (d.evaluations || []).some(x => x.titre === 'Test de la semaine' && x.classe === '5e A')
+    && b.ok && c.ok === false && !e.ok && !f.ok && g.res.rows[0].d.devoirs.length === 0; });
+const pdfB64 = 'JVBERi0xLjQKJSVFT0YK';
+await test('fichiers des fiches : l’auteur joint un fichier (5 au plus, 1,5 Mo, types usuels) ; un collègue le lit si la fiche est partagée mais ne le modifie pas', async () => {
+  const ins = (u, nom = 'bareme.pdf', mime = 'application/pdf', taille = 20, contenu = pdfB64) => as(u, `insert into fiches_fichiers(fiche_id, nom, type_mime, taille, contenu) values ('${ficheId}', '${nom}', '${mime}', ${taille}, '${contenu}') returning id`);
+  const a = await ins('prof'); const b = await ins('prof', 'virus.exe', 'application/x-msdownload'); const c = await ins('prof', 'gros.pdf', 'application/pdf', 1600000);
+  const d = await ins('prof', 'mauvais.pdf', 'application/pdf', 20, 'pas du base64 !'); const e = await ins('prof', '../chemin.pdf'); const f = await ins('prof2');
+  const g = await as('prof2', `select nom, length(contenu) l from fiches_fichiers where fiche_id='${ficheId}'`);
+  const h = await as('prof2', `delete from fiches_fichiers where fiche_id='${ficheId}' returning id`);
+  for (let i = 0; i < 4; i++) await ins('prof', `annexe${i}.pdf`); const j = await ins('prof', 'trop.pdf');
+  return a.ok && !b.ok && !c.ok && !d.ok && !e.ok && !f.ok && g.res.rows.length === 1 && g.res.rows[0].l === pdfB64.length && (!h.ok || h.res.rows.length === 0) && !j.ok && /Cinq fichiers/.test(j.err); });
+await test('fichiers des fiches : un élève ne les voit que si le professeur les destine aux élèves et que la fiche est reliée à un cahier visible', async () => {
+  const a = await as('eleve', `select id from fiches_fichiers`);
+  await as('prof', `update fiches_fichiers set pour_eleves=true where fiche_id='${ficheId}' and nom='bareme.pdf'`);
+  const b = await as('eleve', `select nom from fiches_fichiers`); const e2 = await as('eleve2', `select nom from fiches_fichiers`);   // camarade de classe : voit aussi
+  const u6 = '00000000-0000-0000-0000-000000000099'; U.eleve6 = u6; await db.exec(`insert into auth.users values ('${u6}'); insert into profils(id, nom, prenom) values ('${u6}', 'Autre', 'Classe'); insert into user_roles(user_id, role) values ('${u6}', 'eleve');
+    insert into eleves(nom, prenom, date_naissance, ine, classe_id, profil_id) select 'Autre', 'Classe', '2014-01-01', '12345678999', id, '${u6}' from classes where nom='6e A'`);
+  const e6 = await as('eleve6', `select nom from fiches_fichiers`);
+  const c = await as('eleve', `select cahier_eleve('${sarah}', (now() - interval '7 days')::date, (now() + interval '7 days')::date) c`);
+  const x = (c.res?.rows?.[0]?.c || []).find(y => y.cours_id === coursPasse[0]);
+  const d = await as('prof', `select donnees_pedagogie('${ensEps}') d`); const fi = d.res.rows[0].d.fiches.find(y => y.id === ficheId);
+  return (!a.ok || a.res.rows.length === 0) && b.res.rows.length === 1 && b.res.rows[0].nom === 'bareme.pdf' && e2.res.rows.length === 1 && e6.ok && e6.res.rows.length === 0 && x.fichiers.length === 1 && x.fichiers[0].nom === 'bareme.pdf'
+    && fi.fichiers.length === 5 && fi.fichiers.every(z => !('contenu' in z)); });
+await test('fichiers des fiches : copiés avec la fiche (non destinés aux élèves), supprimés avec elle', async () => {
+  const a = await as('prof2', `select copier_fiche('${ficheId}', '${ensMath}') id`); const nid = a.res?.rows?.[0]?.id;
+  const n = await un(`select count(*)::int n, count(*) filter (where pour_eleves)::int p from fiches_fichiers where fiche_id='${nid}'`);
+  await db.exec(`delete from fiches where id='${nid}'`); const m = await un(`select count(*)::int n from fiches_fichiers where fiche_id='${nid}'`);
+  return a.ok && n.n === 5 && n.p === 0 && m.n === 0; });
+await test('contrôle annuel des programmes : à refaire chaque année avant la rentrée ; enregistré par la direction seulement', async () => {
+  const auj = new Date(), an = auj.getUTCFullYear(); let ref = new Date(Date.UTC(an, 5, 1)); if (ref > auj) ref = new Date(Date.UTC(an - 1, 5, 1));
+  const refS = ref.toISOString().slice(0, 10), faire = '2026-11-29' < refS;
+  const a = await as('prof', `select veille_programmes() v`); const v = a.res?.rows?.[0]?.v || {};
+  const b = await as('prof', `select enregistrer_verification_programmes('ok')`);
+  const c = await as('dir', `select enregistrer_verification_programmes('Vérifié sur éduscol : rien de nouveau') v`); const w = c.res?.rows?.[0]?.v || {};
+  const d = await as('eleve', `select veille_programmes()`);
+  return a.ok && String(v.derniere).slice(0, 10) === '2026-11-29' && v.a_faire === faire && !b.ok && c.ok && w.a_faire === false && w.historique[0].remarque === 'Vérifié sur éduscol : rien de nouveau' && !d.ok; });
 await test('espace pédagogique : fermé aux visiteurs sans connexion (avant le mode test)', async () => {
   const a = await as('anon', `select * from sequences`); const b = await as('anon', `select donnees_pedagogie('${ensEps}')`); const c = await as('anon', `select * from programmes_officiels`);
   return (!a.ok || a.res.rows.length === 0) && !b.ok && (!c.ok || c.res.rows.length === 0); });
@@ -1095,6 +1183,14 @@ await test('accès libre : l’espace pédagogique est utilisable sans connexion
   const d = await as('anon', `select ecrire_cahier('${coursPasse[1]}', 'Libre', null)`); const e = await as('anon', `select * from alertes_programmes()`);
   const f = await as('anon', `select soumettre_progression('${ensMath}')`); const g = await as('anon', `select valider_progression('${ensMath}', 'validee')`);
   return a.ok && b.ok && c.ok && d.ok && e.ok && f.ok && g.ok; });
+await test('accès libre : suivi vu / fait, devoirs de la semaine, fichiers des fiches et contrôle annuel utilisables sans connexion', async () => {
+  await db.exec(`delete from fiches_fichiers where nom='annexe0.pdf'`);
+  const a = await as('anon', `select marquer_cahier('${coursPasse[1]}', '${sarah}', true, null)`); const b = await as('anon', `select suivi_cahier_cours('${coursPasse[1]}')`);
+  const c = await as('anon', `select devoirs_semaine(current_date - 3, current_date + 3)`);
+  const d = await as('anon', `insert into fiches_fichiers(fiche_id, nom, type_mime, taille, contenu) values ('${ficheId}', 'libre.pdf', 'application/pdf', 10, 'JVBERi0=') returning id`);
+  const e = await as('anon', `select veille_programmes()`); const f = await as('anon', `select * from suivi_cahier`);
+  await db.exec(`delete from suivi_cahier where eleve_id='${sarah}'; delete from fiches_fichiers where nom='libre.pdf'`);
+  return a.ok && b.ok && c.ok && d.ok && e.ok && f.ok; });
 await test('accès libre : les réglages sont lisibles et modifiables sans connexion (mode test)', async () => {
   const a = await as('anon', `select valeur from parametres where cle='mentions_bulletin'`);
   const b = await as('anon', `update parametres set valeur='17' where cle='note_seuil_haut' returning cle`);
@@ -1102,6 +1198,10 @@ await test('accès libre : les réglages sont lisibles et modifiables sans conne
   return a.ok && Array.isArray(a.res.rows[0].valeur) && b.ok && b.res.rows.length === 1; });
 await db.exec(lire('retirer_acces_libre.sql'));
 await test('après le retrait : réglages fermés sans connexion', async () => { const r = await as('anon', 'select * from parametres'); return !r.ok || r.res.rows.length === 0; });
+await test('après le retrait : plus de suivi, de fichiers ni de devoirs sans connexion', async () => {
+  const a = await as('anon', `select * from suivi_cahier`); const b = await as('anon', `select * from fiches_fichiers`); const c = await as('anon', `select devoirs_semaine(current_date, current_date + 3)`);
+  const d = await as('anon', `select veille_programmes()`); const e = await as('anon', `select marquer_cahier('${coursPasse[1]}', '${sarah}', true, null)`);
+  return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && !c.ok && !d.ok && !e.ok; });
 await test('après le retrait : plus de conseil de classe sans connexion', async () => {
   const p = await as('anon', 'select * from photos_eleves'); if (p.ok && p.res.rows.length) return 'photos encore visibles';
   const t = await as('anon', 'select edt_donnees()'); if (t.ok) return 'emploi du temps encore ouvert';

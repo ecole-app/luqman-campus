@@ -31,6 +31,13 @@ Vérifié le 29-11-2026 sur les sources officielles (éduscol « Enseigner au cy
 | Histoire-géographie, SVT, physique-chimie, EPS, arts plastiques, éducation musicale, EMI, histoire des arts | BO n° 31 du 30-7-2020 | BO n° 31 du 30-7-2020 | BO n° 31 du 30-7-2020 | projets du CSP soumis à consultation (18-5 au 19-6-2026), non adoptés |
 | EVARS | BO n° 6 du 6-2-2025 | BO n° 6 du 6-2-2025 | BO n° 6 du 6-2-2025 | — |
 
+## Contrôle annuel (décision d'Ahmed du 29-11-2026)
+Chaque année, **avant la rentrée** (l'appli le rappelle à la direction à partir du 1er juin) :
+1. Ouvrir les tableaux « programmes applicables à la rentrée » d'éduscol (cycles 3 et 4, liens ci-dessous) et lire les nouveaux arrêtés du Bulletin officiel parus depuis la dernière vérification.
+2. Comparer avec le tableau de ce fichier. Si un texte change (nouveau programme, nouvelle date d'application), **mettre à jour le référentiel par une migration** (`programmes_officiels`, une ligne par texte, avec la référence du BO et la date de vérification), puis ce fichier.
+3. Dans l'appli : Espace pédagogique › Programmes officiels › « J'ai fait le contrôle de cette année » (avec une remarque). Les alertes « nouveau programme à la rentrée » s'ajustent toutes seules.
+4. Point à suivre en 2027 : date d'application en 6e du nouveau programme de sciences et technologie (BO n° 24 du 11-6-2026).
+
 ## Sources
 - https://eduscol.education.gouv.fr/4356/enseigner-au-cycle-3
 - https://eduscol.education.gouv.fr/4362/enseigner-au-cycle-4

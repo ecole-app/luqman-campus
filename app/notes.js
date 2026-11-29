@@ -148,8 +148,9 @@
     N.pret = true;
   }
   async function chargerEvals() {
-    N.evals = []; N.notes = []; N.evalComps = []; N.acqs = [];
+    N.evals = []; N.notes = []; N.evalComps = []; N.acqs = []; N.sequences = [];
     if (!N.ensId) return;
+    { const sq = await sb.from('sequences').select('id,titre').eq('enseignement_id', N.ensId).order('ordre'); N.sequences = sq.error ? [] : (sq.data || []); }
     let q = sb.from('evaluations').select('*').eq('enseignement_id', N.ensId).order('date_eval', { ascending: false });
     if (N.periodeId) q = q.eq('periode_id', N.periodeId);
     const e = await q;
@@ -270,7 +271,8 @@
         <input id="e-titre" placeholder="Titre (ex. Contrôle chapitre 3)" style="flex:1;min-width:200px">
         <label class="petit">Date <input type="date" id="e-date" value="${aujourdhui()}"></label>
         <select id="e-type">${[['devoir', 'Devoir'], ['controle', 'Contrôle'], ['oral', 'Oral'], ['tp', 'TP'], ['projet', 'Projet'], ['autre', 'Autre']].map(([k, l]) => opt(k, l)).join('')}</select>
-        <label class="petit">Barème /<input id="e-bareme" value="20" style="width:64px"></label><label class="petit">Coef. <input id="e-coef" value="1" style="width:64px"></label></div>
+        <label class="petit">Barème /<input id="e-bareme" value="20" style="width:64px"></label><label class="petit">Coef. <input id="e-coef" value="1" style="width:64px"></label>
+        ${(N.sequences || []).length ? `<label class="petit">Séquence <select id="e-seq">${opt('', '— aucune —')}${N.sequences.map(x => opt(x.id, x.titre)).join('')}</select></label>` : ''}</div>
         ${cat.length ? `<details><summary class="petit" style="cursor:pointer">Compétences évaluées (cycle ${cy}) — facultatif</summary>${cat.map(x => `<label class="petit" style="display:block;margin:4px 0"><input type="checkbox" data-comp="${x.id}"> <strong>${esc(x.code)}</strong> ${esc(x.libelle)}</label>`).join('')}</details>` : ''}
         <p class="petit">La période est déduite de la date. La note est comptée sur 20 dans la moyenne, quel que soit le barème.</p>
         <button class="b" id="e-creer">Créer l’évaluation</button> <button class="b sec" id="e-annuler">Annuler</button></div>`
@@ -302,6 +304,7 @@
       <details style="margin-top:12px"><summary class="petit" style="cursor:pointer">Modifier l’évaluation</summary><div class="barre" style="margin-top:8px">
         <input id="m-titre" value="${esc(ev.titre)}" style="flex:1;min-width:180px"><input type="date" id="m-date" value="${ev.date_eval}">
         <label class="petit">/<input id="m-bareme" value="${fmt(ev.bareme)}" style="width:64px"></label><label class="petit">Coef.<input id="m-coef" value="${fmt(ev.coefficient)}" style="width:64px"></label>
+        ${(N.sequences || []).length ? `<label class="petit">Séquence <select id="m-seq">${opt('', '— aucune —', !ev.sequence_id)}${N.sequences.map(x => opt(x.id, x.titre, x.id === ev.sequence_id)).join('')}</select></label>` : ''}
         <button class="b" id="m-ok">Enregistrer</button></div></details>`;
   }
   function vueReleve() {
@@ -362,7 +365,7 @@
       if (!titre) { dire('err', 'Donne un titre à l’évaluation.'); return refaire(); }
       if (!(bareme > 0) || !(coef > 0)) { dire('err', 'Le barème et le coefficient doivent être des nombres positifs.'); return refaire(); }
       const id = crypto.randomUUID();
-      const r = await sb.from('evaluations').insert({ id, enseignement_id: N.ensId, titre, date_eval: date, type: $('#e-type').value, bareme, coefficient: coef });
+      const r = await sb.from('evaluations').insert({ id, enseignement_id: N.ensId, titre, date_eval: date, type: $('#e-type').value, bareme, coefficient: coef, ...(($('#e-seq') || {}).value ? { sequence_id: $('#e-seq').value } : {}) });
       if (r.error) { dire('err', r.error.message); return refaire(); }
       const comps = [...document.querySelectorAll('[data-comp]:checked')].map(c => ({ evaluation_id: id, competence_id: c.dataset.comp }));
       if (comps.length) { const rc = await sb.from('evaluation_competences').insert(comps); if (rc.error) { dire('err', 'Évaluation créée, mais pas ses compétences : ' + rc.error.message); } }
@@ -379,7 +382,8 @@
     const ev = N.evalId && evalCourante(); if (!ev) return;
     $('#s-retour').onclick = () => { N.evalId = null; S.message = null; recharger(chargerNotes); };
     const m = $('#m-ok'); if (m) m.onclick = async () => {
-      const r = await sb.from('evaluations').update({ titre: $('#m-titre').value.trim(), date_eval: $('#m-date').value, bareme: num($('#m-bareme').value), coefficient: num($('#m-coef').value) }).eq('id', ev.id);
+      const r = await sb.from('evaluations').update({ titre: $('#m-titre').value.trim(), date_eval: $('#m-date').value, bareme: num($('#m-bareme').value), coefficient: num($('#m-coef').value),
+        ...(($('#m-seq') && $('#m-seq').value !== (ev.sequence_id || '')) ? { sequence_id: $('#m-seq').value || null } : {}) }).eq('id', ev.id);
       dire(r.error ? 'err' : 'ok', r.error ? r.error.message : 'Évaluation modifiée.'); recharger(chargerNotes);
     };
     document.querySelectorAll('#n-lignes .nl').forEach(el => {

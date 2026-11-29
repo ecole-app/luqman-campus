@@ -108,5 +108,11 @@ grant execute on function public.peut_editer_enseignement(uuid), public.peut_ecr
   public.donnees_pedagogie(uuid), public.ecrire_cahier(uuid, text, text, date, uuid, jsonb), public.cahier_eleve(uuid, date, date),
   public.soumettre_progression(uuid), public.valider_progression(uuid, text, text), public.copier_fiche(uuid, uuid), public.alertes_programmes() to anon;
 
+-- ---- Étape 7 (compléments) : suivi vu / fait, fichiers des fiches, devoirs de la semaine, contrôle annuel des programmes ----
+grant select on public.suivi_cahier to anon;
+grant select, insert, update, delete on public.fiches_fichiers, public.verifications_programmes to anon;
+grant execute on function public.marquer_cahier(uuid, uuid, boolean, boolean), public.suivi_cahier_cours(uuid), public.devoirs_semaine(date, date, uuid),
+  public.veille_programmes(), public.enregistrer_verification_programmes(text) to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

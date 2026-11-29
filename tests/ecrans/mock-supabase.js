@@ -24,6 +24,7 @@
   [['EPS', '5e', 'Éducation physique et sportive — cycle 4', 'BO n° 31 du 30-7-2020', 2016, null], ['MA', '5e', 'Mathématiques — cycle 4 (nouveau programme)', 'BO n° 10 du 5-3-2026', 2026, null],
    ['EPS', '6e', 'Éducation physique et sportive — cycle 3', 'BO n° 31 du 30-7-2020', 2016, 2026], ['EPS', '6e', 'Éducation physique et sportive — cycle 3 (nouveau programme)', 'BO n° 22 du 28-5-2026', 2027, null],
    ['MA', '6e', 'Mathématiques — cycle 3', 'BO n° 16 du 17-4-2025', 2025, null]].forEach(([d, n, l, r, deb, fin]) => DB.programmes_officiels.push({ id: uid(), discipline: d, niveau: n, libelle: l, reference: r, rentree_debut: deb, rentree_fin: fin, officiel: true, actif: true, url: 'https://eduscol.education.gouv.fr/4362/enseigner-au-cycle-4', note: null, verifie_le: '2026-11-29' }));
+  Object.assign(DB, { fiches_fichiers: [], suivi_cahier: [], verifications_programmes: [] });
   const HOOKS = { sequences: o => { o.statut = o.statut || 'brouillon'; o.competences = o.competences || []; o.created_at = now(); return o; },
     fiches: o => { o.documents = o.documents || []; o.partagee = !!o.partagee; o.auteur_nom = 'Prof test'; const e = DB.enseignements.find(x => x.id === o.enseignement_id); if (e) { o.matiere_id = e.matiere_id; o.niveau = DB.classes.find(c => c.id === e.classe_id).niveau; } return o; },
     programmes_officiels: o => { o.officiel = false; o.actif = true; return o; },
@@ -87,6 +88,8 @@
     then(res, rej) { return Promise.resolve().then(() => this.run()).then(res, rej); }
   }
   const pres = (cours, eleve) => DB.presences.find(p => p.cours_id === cours && p.eleve_id === eleve);
+  const suiviDe = id => { const e = DB.enseignements.find(x => x.id === (DB.cours.find(c => c.id === id) || {}).enseignement_id); const tot = e ? DB.eleves.filter(x => x.classe_id === e.classe_id).length : 0;
+    return { total: tot, vus: DB.suivi_cahier.filter(x => x.cours_id === id && x.vu_le).length, faits: DB.suivi_cahier.filter(x => x.cours_id === id && x.fait_le).length }; };
   const RPC = {
     dev_creer_cours_du_jour() { DB.cours.length = 0; let n = 0; DB.enseignements.forEach((e, i) => [8 + (i % 2), 13 + (i % 2)].forEach(h => { DB.cours.push({ id: uid(), enseignement_id: e.id, debut: at(h, 0), fin: at(h, 55), salle: 'Salle ' + (i + 1), annule: false, groupe_id: null }); n++; })); return n; },
     ouvrir_appel({ p_cours }) {
@@ -211,8 +214,9 @@
         programme: progs.filter(p => p.rentree_debut <= rt && (p.rentree_fin == null || p.rentree_fin >= rt)).pop() || null, prochain: progs.find(p => p.rentree_debut > rt) || null, programmes: progs,
         competences: DB.competences.filter(k => k.cycle === (cl.niveau === '6e' ? 3 : 4)).map(k => ({ id: k.id, code: k.code, libelle: k.libelle })),
         sequences: DB.sequences.filter(x => x.enseignement_id === p_ens).sort((a, b) => a.ordre - b.ordre).map(x => ({ ...x })),
-        fiches: DB.fiches.filter(f => f.enseignement_id === p_ens).map(f => ({ ...f })),
-        cours: DB.cours.filter(c => c.enseignement_id === p_ens && Math.abs(new Date(c.debut) - Date.now()) < 21 * 864e5).sort((a, b) => a.debut.localeCompare(b.debut)).map(c => ({ id: c.id, debut: c.debut, fin: c.fin, annule: !!c.annule, cahier: (DB.cahier_textes.find(t => t.cours_id === c.id) || null) })) };
+        fiches: DB.fiches.filter(f => f.enseignement_id === p_ens).map(f => ({ ...f, fichiers: DB.fiches_fichiers.filter(x => x.fiche_id === f.id).map(({ contenu, ...m }) => m) })),
+        evaluations: DB.evaluations.filter(x => x.enseignement_id === p_ens).map(x => ({ id: x.id, titre: x.titre, date_eval: x.date_eval, type: x.type, sequence_id: x.sequence_id || null })),
+        cours: DB.cours.filter(c => c.enseignement_id === p_ens && Math.abs(new Date(c.debut) - Date.now()) < 21 * 864e5).sort((a, b) => a.debut.localeCompare(b.debut)).map(c => ({ id: c.id, debut: c.debut, fin: c.fin, annule: !!c.annule, cahier: (DB.cahier_textes.find(t => t.cours_id === c.id) || null), suivi: suiviDe(c.id) })) };
     },
     ecrire_cahier({ p_cours, p_contenu, p_devoirs, p_devoirs_pour, p_fiche, p_documents }) {
       const i = DB.cahier_textes.findIndex(t => t.cours_id === p_cours), c = DB.cours.find(x => x.id === p_cours);
@@ -220,7 +224,27 @@
       const row = { id: i >= 0 ? DB.cahier_textes[i].id : uid(), cours_id: p_cours, contenu: String(p_contenu || '').trim() || null, devoirs: String(p_devoirs || '').trim() || null, devoirs_pour: p_devoirs_pour || null, fiche_id: p_fiche || null, documents: p_documents || [], visible_a: c.fin };
       if (i >= 0) DB.cahier_textes[i] = row; else DB.cahier_textes.push(row); return row; },
     cahier_eleve({ p_eleve }) { const el = DB.eleves.find(e => e.id === p_eleve);
-      return DB.cahier_textes.filter(t => new Date(t.visible_a) <= Date.now()).map(t => { const c = DB.cours.find(x => x.id === t.cours_id), e = DB.enseignements.find(x => x.id === c.enseignement_id); return e.classe_id === el.classe_id ? { cours_id: c.id, debut: c.debut, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, contenu: t.contenu, devoirs: t.devoirs, devoirs_pour: t.devoirs_pour, documents: t.documents } : null; }).filter(Boolean); },
+      return DB.cahier_textes.filter(t => new Date(t.visible_a) <= Date.now()).map(t => { const c = DB.cours.find(x => x.id === t.cours_id), e = DB.enseignements.find(x => x.id === c.enseignement_id); return e.classe_id === el.classe_id ? { cours_id: c.id, debut: c.debut, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, contenu: t.contenu, devoirs: t.devoirs, devoirs_pour: t.devoirs_pour, documents: t.documents,
+        fichiers: DB.fiches_fichiers.filter(x => x.fiche_id === t.fiche_id && x.pour_eleves).map(({ contenu, ...m }) => m), vu_le: (DB.suivi_cahier.find(x => x.cours_id === c.id && x.eleve_id === p_eleve) || {}).vu_le || null, fait_le: (DB.suivi_cahier.find(x => x.cours_id === c.id && x.eleve_id === p_eleve) || {}).fait_le || null } : null; }).filter(Boolean); },
+    suivi_cahier_cours({ p_cours }) { const c = DB.cours.find(x => x.id === p_cours), e = DB.enseignements.find(x => x.id === c.enseignement_id);
+      return DB.eleves.filter(x => x.classe_id === e.classe_id).map(x => { const s = DB.suivi_cahier.find(y => y.cours_id === p_cours && y.eleve_id === x.id) || {}; return { eleve_id: x.id, nom: x.nom, prenom: x.prenom, vu_le: s.vu_le || null, fait_le: s.fait_le || null }; }); },
+    marquer_cahier({ p_cours, p_eleve, p_vu, p_fait }) {
+      if (!DB.cahier_textes.some(t => t.cours_id === p_cours)) throw new Error('Rien n\'est saisi dans le cahier de textes pour ce cours.');
+      let s = DB.suivi_cahier.find(y => y.cours_id === p_cours && y.eleve_id === p_eleve); if (!s) { s = { cours_id: p_cours, eleve_id: p_eleve, vu_le: null, fait_le: null }; DB.suivi_cahier.push(s); }
+      if (p_vu === false) { s.vu_le = null; s.fait_le = null; } if (p_fait === false) s.fait_le = null; if (p_vu === true) s.vu_le = s.vu_le || now(); if (p_fait === true) { s.fait_le = s.fait_le || now(); s.vu_le = s.vu_le || now(); }
+      if (!s.vu_le && !s.fait_le) { DB.suivi_cahier.splice(DB.suivi_cahier.indexOf(s), 1); return null; } return { ...s }; },
+    devoirs_semaine({ p_du, p_au, p_classe }) {
+      const dev = DB.cahier_textes.filter(t => t.devoirs).map(t => { const c = DB.cours.find(x => x.id === t.cours_id), e = DB.enseignements.find(x => x.id === c.enseignement_id), cl = DB.classes.find(x => x.id === e.classe_id);
+        return { cours_id: c.id, classe_id: cl.id, classe: cl.nom, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, enseignement_id: e.id, professeur_id: null, professeur: null, debut: c.debut, devoirs: t.devoirs, pour: t.devoirs_pour || c.debut.slice(0, 10), date_precisee: !!t.devoirs_pour,
+          total: DB.eleves.filter(x => x.classe_id === e.classe_id).length, vus: DB.suivi_cahier.filter(x => x.cours_id === c.id && x.vu_le).length, faits: DB.suivi_cahier.filter(x => x.cours_id === c.id && x.fait_le).length }; })
+        .filter(x => x.pour >= p_du && x.pour <= p_au && (!p_classe || x.classe_id === p_classe));
+      const evs = DB.evaluations.filter(v => v.date_eval >= p_du && v.date_eval <= p_au).map(v => { const e = DB.enseignements.find(x => x.id === v.enseignement_id), cl = DB.classes.find(x => x.id === e.classe_id), sq = DB.sequences.find(x => x.id === v.sequence_id);
+        return { id: v.id, classe_id: cl.id, classe: cl.nom, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, enseignement_id: e.id, titre: v.titre, date_eval: v.date_eval, type: v.type, sequence: sq ? sq.titre : null }; }).filter(x => !p_classe || x.classe_id === p_classe);
+      return { devoirs: dev, evaluations: evs }; },
+    veille_programmes() { const der = DB.verifications_programmes.length ? DB.verifications_programmes[DB.verifications_programmes.length - 1].fait_le : '2026-11-29', t = new Date(); let ref = new Date(Date.UTC(t.getUTCFullYear(), 5, 1)); if (ref > t) ref = new Date(Date.UTC(t.getUTCFullYear() - 1, 5, 1));
+      const faire = der < ref.toISOString().slice(0, 10); const ech = new Date(Date.UTC(ref.getUTCFullYear() + (faire ? 0 : 1), 5, 1)).toISOString().slice(0, 10);
+      return { derniere: der, a_faire: faire, echeance: ech, historique: DB.verifications_programmes.map(v => ({ fait_le: v.fait_le, par: 'Direction test', remarque: v.remarque })).reverse() }; },
+    enregistrer_verification_programmes({ p_remarque }) { DB.verifications_programmes.push({ fait_le: new Date().toISOString().slice(0, 10), remarque: p_remarque || null }); return RPC.veille_programmes(); },
     soumettre_progression({ p_ens }) { const l = DB.sequences.filter(x => x.enseignement_id === p_ens && ['brouillon', 'a_revoir'].includes(x.statut)); if (!DB.sequences.some(x => x.enseignement_id === p_ens)) throw new Error('Ajoute au moins une séquence avant de soumettre.'); l.forEach(x => { x.statut = 'soumise'; }); return l.length; },
     valider_progression({ p_ens, p_decision, p_commentaire }) { if (p_decision === 'a_revoir' && !String(p_commentaire || '').trim()) throw new Error('Indique au professeur ce qu\'il faut reprendre.');
       const l = DB.sequences.filter(x => x.enseignement_id === p_ens && x.statut === 'soumise'); l.forEach(x => { x.statut = p_decision; x.commentaire_direction = p_commentaire || null; }); return l.length; },

@@ -93,6 +93,9 @@ revoke execute on function public.peut_editer_enseignement(uuid), public.peut_ec
   public.soumettre_progression(uuid), public.valider_progression(uuid, text, text), public.copier_fiche(uuid, uuid), public.alertes_programmes() from anon;
 revoke all on public.programmes_officiels, public.sequences, public.fiches, public.cahier_textes from anon;
 revoke all on public.salles, public.creneaux, public.edt_regles, public.edt_versions, public.edt_seances from anon;
+revoke all on public.suivi_cahier, public.fiches_fichiers, public.verifications_programmes from anon;
+revoke execute on function public.marquer_cahier(uuid, uuid, boolean, boolean), public.suivi_cahier_cours(uuid), public.devoirs_semaine(date, date, uuid),
+  public.veille_programmes(), public.enregistrer_verification_programmes(text) from anon;
 
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;
