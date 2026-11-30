@@ -200,3 +200,8 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Cache `lc-app-v21`, `pedagogie.js?v=3`, `notes.js?v=7`. Points 37 à 40 pour le directeur ; `docs/ETAPE-0B.md` complété.
 - **Pour installer** : appliquer `0021`, puis relancer `acces_libre.sql` en entier (0021 retire à anon tous les droits sur les tables).
 
+## 2026-11-30 — Installation de 0021 sur Supabase (projet de test)
+- `0021_audit_securite.sql` (SHA-256 77c48845bc99b804…, commit 8ca8c41) puis `acces_libre.sql` (7c1cd715aab3115f…) installés via l'éditeur SQL : « Success ».
+- Vérifié sur la base : 0 table sans RLS ; fonctions internes (`edt_occupation`, `conflit_cours`, `rentree_de_classe`, `cle_immuable`, `presence_garde`, `cahier_visible`, `fiche_completer`, `sequence_regles`) non appelables par anon/authenticated ; 9 verrous en place (acquisitions, appreciations, appreciations_generales, bilans_competences, elements_programme, notes, presences ×2, suivi_cahier). Essai réel (annulé) : déplacer une présence vers un autre élève → « Modification interdite ». `copier_fiche` reste ouverte en mode test (accès libre), normal.
+- Vrai site : les 22 écrans et les 7 sous-onglets de l'Espace pédagogique s'ouvrent sans erreur, 84 requêtes Supabase sans aucune erreur, console propre. Aucune donnée de test créée.
+
