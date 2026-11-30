@@ -5,7 +5,8 @@
   "scripts": {
     "test:db": "node supabase/tests/run.mjs",
     "test:ecrans": "node tests/ecrans/test.mjs",
-    "test:edt": "node tests/edt/solveur.test.mjs"
+    "test:edt": "node tests/edt/solveur.test.mjs",
+    "test:fonctions": "deno run --node-modules-dir=none --allow-net --allow-env --allow-read tests/fonctions/gerer-comptes.test.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0",

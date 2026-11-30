@@ -1,0 +1,103 @@
+// Luqmân Campus — fonction serveur « gerer-comptes » (Supabase Edge Function).
+// Actions réservées à l'administration (direction, administrateur, gestionnaire), avec double authentification :
+//   inviter            { email, nom, prenom, roles }  → crée le compte et renvoie un lien d'invitation à transmettre
+//   lien_mot_de_passe  { user_id }                   → renvoie un lien pour choisir un nouveau mot de passe
+//   desactiver         { user_id }                   → bannit le compte (coupe les sessions) et le passe inactif
+//   reactiver          { user_id }                   → lève le bannissement et le repasse actif
+//   reinitialiser_2fa  { user_id }                   → efface l'application d'authentification (téléphone perdu)
+// Qui a le droit : la base le décide (fonction peut_gerer_compte, appelée avec le jeton de la personne connectée).
+// La clé secrète n'est jamais dans le dépôt : Supabase la fournit à la fonction (variables d'environnement).
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const URL_PROJET = Deno.env.get('SUPABASE_URL')!;
+const CLE_PUBLIQUE = Deno.env.get('SUPABASE_ANON_KEY') ?? JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}').default;
+const CLE_SECRETE = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+// Adresse de l'appli (pour le retour après le lien) : variable LC_APP_URL, sinon le site de test.
+const APPLI = Deno.env.get('LC_APP_URL') ?? 'https://ecole-app.github.io/luqman-campus/app/index.html';
+const ORIGINES = (Deno.env.get('LC_ORIGINES') ?? 'https://ecole-app.github.io').split(',').map(s => s.trim());
+const ROLES = ['gestionnaire', 'administrateur', 'direction', 'vie_scolaire', 'professeur', 'professeur_principal'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL = /^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/;
+
+function entetes(origine: string | null) {
+  return {
+    'Access-Control-Allow-Origin': origine && ORIGINES.includes(origine) ? origine : ORIGINES[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+    'Content-Type': 'application/json; charset=utf-8',
+  };
+}
+
+Deno.serve(async (req) => {
+  const h = entetes(req.headers.get('Origin'));
+  const repondre = (statut: number, corps: unknown) => new Response(JSON.stringify(corps), { status: statut, headers: h });
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: h });
+  if (req.method !== 'POST') return repondre(405, { erreur: 'Méthode non permise.' });
+  if (!CLE_SECRETE || !CLE_PUBLIQUE) return repondre(500, { erreur: 'Fonction mal configurée (clés absentes).' });
+
+  const jeton = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  if (!jeton) return repondre(401, { erreur: 'Connexion requise.' });
+  let corps: Record<string, unknown>;
+  try { corps = await req.json(); } catch { return repondre(400, { erreur: 'Demande illisible.' }); }
+  const action = String(corps.action ?? '');
+
+  // Client « au nom de la personne connectée » : la base applique ses droits (RLS, double authentification).
+  const moi = createClient(URL_PROJET, CLE_PUBLIQUE, { global: { headers: { Authorization: `Bearer ${jeton}` } }, auth: { persistSession: false } });
+  const admin = createClient(URL_PROJET, CLE_SECRETE, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: u, error: eu } = await moi.auth.getUser(jeton);
+  if (eu || !u?.user) return repondre(401, { erreur: 'Session expirée : reconnectez-vous.' });
+
+  const autorise = async (cible: string | null, roles: string[] = []) => {
+    const { data, error } = await moi.rpc('peut_gerer_compte', { p_action: action, p_cible: cible, p_roles: roles });
+    return !error && data === true;
+  };
+
+  try {
+    if (action === 'inviter') {
+      const email = String(corps.email ?? '').trim().toLowerCase();
+      const nom = String(corps.nom ?? '').trim(), prenom = String(corps.prenom ?? '').trim();
+      const roles = Array.isArray(corps.roles) ? corps.roles.map(String) : [];
+      if (!EMAIL.test(email)) return repondre(400, { erreur: 'Adresse électronique invalide.' });
+      if (!nom || !prenom || nom.length > 80 || prenom.length > 80) return repondre(400, { erreur: 'Nom et prénom obligatoires (80 caractères au plus).' });
+      if (!roles.length || roles.some(r => !ROLES.includes(r))) return repondre(400, { erreur: 'Rôles invalides.' });
+      if (!(await autorise(null, roles))) return repondre(403, { erreur: 'Vous n\'avez pas le droit de créer ce compte.' });
+      const { data: lien, error } = await admin.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo: APPLI } });
+      if (error || !lien?.user) return repondre(400, { erreur: error?.message?.includes('already') ? 'Un compte existe déjà avec cette adresse.' : 'Création du compte impossible.' });
+      const { error: ep } = await moi.rpc('creer_profil_compte', { p_id: lien.user.id, p_nom: nom, p_prenom: prenom, p_roles: roles });
+      if (ep) { await admin.auth.admin.deleteUser(lien.user.id); return repondre(400, { erreur: ep.message }); }
+      return repondre(200, { ok: true, user_id: lien.user.id, lien: lien.properties.action_link });
+    }
+
+    const cible = String(corps.user_id ?? '');
+    if (!UUID.test(cible)) return repondre(400, { erreur: 'Compte inconnu.' });
+    if (!['lien_mot_de_passe', 'desactiver', 'reactiver', 'reinitialiser_2fa'].includes(action)) return repondre(400, { erreur: 'Action inconnue.' });
+    if (!(await autorise(cible))) return repondre(403, { erreur: 'Vous n\'avez pas le droit de faire cela sur ce compte.' });
+    await moi.rpc('journaliser_compte', { p_action: action, p_cible: cible });
+
+    if (action === 'lien_mot_de_passe') {
+      const { data: c } = await admin.auth.admin.getUserById(cible);
+      if (!c?.user?.email) return repondre(404, { erreur: 'Compte sans adresse électronique.' });
+      const { data: lien, error } = await admin.auth.admin.generateLink({ type: 'recovery', email: c.user.email, options: { redirectTo: APPLI } });
+      if (error) return repondre(400, { erreur: 'Lien impossible à créer.' });
+      return repondre(200, { ok: true, lien: lien.properties.action_link });
+    }
+    if (action === 'desactiver' || action === 'reactiver') {
+      const actif = action === 'reactiver';
+      const { error: ea } = await moi.from('profils').update({ actif }).eq('id', cible);   // droits vérifiés par la base, inscrit au journal
+      if (ea) return repondre(403, { erreur: ea.message });
+      const { error } = await admin.auth.admin.updateUserById(cible, { ban_duration: actif ? 'none' : '876000h' });
+      if (error) return repondre(500, { erreur: 'Compte passé ' + (actif ? 'actif' : 'inactif') + ', mais le bannissement a échoué : réessayez.' });
+      return repondre(200, { ok: true });
+    }
+    if (action === 'reinitialiser_2fa') {
+      const { data: f, error } = await admin.auth.admin.mfa.listFactors({ userId: cible });
+      if (error) return repondre(500, { erreur: 'Lecture impossible.' });
+      for (const facteur of f?.factors ?? []) await admin.auth.admin.mfa.deleteFactor({ id: facteur.id, userId: cible });
+      return repondre(200, { ok: true, effaces: (f?.factors ?? []).length });
+    }
+    return repondre(400, { erreur: 'Action inconnue.' });
+  } catch (_e) {
+    return repondre(500, { erreur: 'Erreur inattendue.' });
+  }
+});
