@@ -213,3 +213,10 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Tests : `test:db` 265 (2FA, comptes, purge avec contre-épreuve), `test:ecrans` (connexion en mode production, 2FA, comptes, purge, inactivité, invitation, lien expiré, XSS), `test:fonctions` 18 (Deno, faux Supabase), `test:edt` 17.
 - Docs : `docs/MISE-EN-SERVICE.md` (procédure complète), `docs/RGPD/` (registre, mentions, durées avec leurs repères), `ETAPE-0B.md` mis à jour, points 41 à 47 pour le directeur.
 - **Pour installer sur le projet de test** : `0022`, puis `acces_libre.sql` en entier ; déployer la fonction `gerer-comptes` ; Authentication › URL Configuration : ajouter l'adresse de l'appli dans les Redirect URLs.
+
+## 2026-11-30 — Installation de l'étape 8 sur le projet de test
+- `0022_connexion_securisee.sql` (SHA-256 6e09cb87245c4d3f…, commit 0d5663d) puis `acces_libre.sql` (7c1cd715aab3115f…) : « Success » (Supabase avertit d'« opérations destructives » à cause du mot `delete` dans la fonction de purge ; rien n'est effacé à l'installation).
+- Vérifié sur la vraie base (bloc annulé) : compte direction sans code → `a_un_role(direction)` faux, `mon_compte` demande la 2FA ; avec code → vrai, `liste_comptes` = 3 comptes, bilan de purge = 0 (tout est de cette année) ; anon ne peut pas lancer la purge ; 10 durées de conservation en place.
+- Fonction `gerer-comptes` déployée (éditeur du tableau de bord, code identique au dépôt : SHA-256 c934d24f64ae4c09…), « Verify JWT with legacy secret » coupé (la fonction vérifie elle-même) ; en réel : préliminaire CORS 200, sans connexion 401, faux jeton 401.
+- Vrai site : 24 écrans sans erreur (dont Comptes et Données (RGPD) en mode test), 52 requêtes sans erreur, polices servies par l'appli, écran de connexion OK.
+- Reste à faire par Ahmed (réglages de son compte Supabase) : Authentication › URL Configuration (Site URL + Redirect URL = adresse de l'appli) pour que les liens d'invitation ramènent à l'appli ; puis un essai réel de connexion avec un compte de test (je ne saisis pas de mot de passe).
