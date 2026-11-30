@@ -6,11 +6,14 @@ import { readFileSync } from 'node:fs';
 const db = new PGlite();
 await db.exec(`
   create schema auth;
-  create table auth.users (id uuid primary key);
+  create table auth.users (id uuid primary key, email text, last_sign_in_at timestamptz, banned_until timestamptz);
+  create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid, status text, factor_type text default 'totp');
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create function auth.jwt() returns jsonb language sql stable as
+    $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
   create role anon nologin; create role authenticated nologin;
-  grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated;
+  grant usage on schema auth to anon, authenticated; grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
   -- Comme sur Supabase : droits par défaut accordés à anon et authenticated sur tout nouvel objet du schéma public.
   alter default privileges in schema public grant all on tables to anon, authenticated;
   alter default privileges in schema public grant all on sequences to anon, authenticated;
@@ -37,6 +40,7 @@ await db.exec(readFileSync(new URL('../migrations/0018_espace_pedagogique.sql', 
 await db.exec(readFileSync(new URL('../migrations/0019_semaines_ab_vacances.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0020_pedagogie_complements.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0021_audit_securite.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0022_connexion_securisee.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -48,8 +52,10 @@ for (const [k,n,p,r] of profils) await db.exec(`insert into profils(id,nom,preno
   insert into user_roles(user_id,role) values ('${U[k]}','${r}')`);
 await db.exec(`insert into user_roles(user_id,role) values ('${U.dir}','administrateur')`);
 
-async function as(user, sql) {
-  await db.exec(`set role ${user === 'anon' ? 'anon' : 'authenticated'}; select set_config('request.jwt.claim.sub','${user === 'anon' ? '' : U[user]}', false)`);
+// Par défaut, la personne connectée a validé sa double authentification (jeton « aal2 ») ; as(u, sql, 'aal1') pour la tester sans.
+async function as(user, sql, aal = 'aal2') {
+  await db.exec(`set role ${user === 'anon' ? 'anon' : 'authenticated'}; select set_config('request.jwt.claim.sub','${user === 'anon' ? '' : U[user]}', false);
+    select set_config('request.jwt.claims', '${user === 'anon' ? '' : JSON.stringify({ aal })}', false)`);
   try { return { ok: true, res: await db.query(sql) }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec('reset role'); }
@@ -1326,6 +1332,110 @@ await test('après le retrait : les droits par rôle sont revenus (professeur, �
   const a = await as('prof', `update eleves set nom='X' returning id`); const b = await as('eleve', 'select nom from eleves');
   const c = await as('dir', 'select count(*)::int as n from eleves');
   return (!a.ok || a.res.rows.length === 0) && b.ok && b.res.rows.length === 1 && c.ok && c.res.rows[0].n > 0; });
+
+// ---------- Étape 8 : double authentification, comptes, conservation des données ----------
+await test('2FA : sans code, la direction perd ses droits (réglages, élèves)', async () => {
+  const a = await as('dir', 'select * from parametres', 'aal1'); const b = await as('dir', 'select * from eleves', 'aal1');
+  const c = await as('dir', 'select * from parametres');
+  return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && c.ok && c.res.rows.length > 10; });
+await test('2FA : sans code, la vie scolaire et le gestionnaire perdent leurs droits', async () => {
+  const a = await as('vs', 'select * from eleves', 'aal1'); const b = await as('gest', `update parametres set valeur='31' where cle='appel_delai_min' returning cle`, 'aal1');
+  return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0); });
+await test('2FA : un professeur garde ses droits sans code', async () => { const r = await as('prof', 'select * from parametres', 'aal1'); return r.ok && r.res.rows.length > 10; });
+await test('2FA : direction + professeur sans code → droits de professeur seulement', async () => {
+  await db.exec(`insert into user_roles(user_id, role) values ('${U.dir}', 'professeur')`);
+  const a = await as('dir', 'select * from parametres', 'aal1'); const b = await as('dir', `update parametres set valeur='32' where cle='appel_delai_min' returning cle`, 'aal1');
+  await db.exec(`set session_replication_role = replica; delete from user_roles where user_id='${U.dir}' and role='professeur'; set session_replication_role = default`);
+  return a.ok && a.res.rows.length > 10 && (!b.ok || b.res.rows.length === 0); });
+await test('mon compte : rôles réels et double authentification demandée', async () => {
+  const a = await as('dir', 'select mon_compte() m', 'aal1'); const b = await as('prof', 'select mon_compte() m', 'aal1'); const c = await as('anon', 'select mon_compte() m');
+  const m = a.res?.rows[0].m, p = b.res?.rows[0].m;
+  return a.ok && m.double_auth_requise === true && m.double_auth_ok === false && m.roles.includes('direction') && m.deconnexion_inactivite_min === 30
+    && b.ok && p.double_auth_requise === false && !c.ok; });
+await db.exec(`update auth.users set email = 'prof@exemple.test', last_sign_in_at = now() where id = '${U.prof}';
+  insert into auth.mfa_factors(user_id, status) values ('${U.dir}', 'verified'), ('${U.prof}', 'unverified')`);
+await test('comptes : la direction voit la liste (adresse, 2FA), pas les élèves', async () => {
+  const r = await as('dir', 'select liste_comptes() l'); const l = r.res?.rows[0].l || [];
+  const p = l.find(x => x.id === U.prof), d = l.find(x => x.id === U.dir);
+  return r.ok && p && p.email === 'prof@exemple.test' && p.double_auth === false && d.double_auth === true && !l.some(x => x.id === U.eleve || x.id === U.eleve2) ? true : JSON.stringify(l.map(x => x.nom)); });
+await test('comptes : liste refusée au professeur et à la direction sans code', async () => {
+  const a = await as('prof', 'select liste_comptes()'); const b = await as('dir', 'select liste_comptes()', 'aal1'); const c = await as('anon', 'select liste_comptes()');
+  return !a.ok && !b.ok && !c.ok; });
+await test('comptes : règles de la fonction serveur (gestionnaire protégé, pas soi-même)', async () => {
+  const q = async (u, a, cible, roles = '{}') => (await as(u, `select peut_gerer_compte('${a}', ${cible ? `'${cible}'` : 'null'}, '${roles}') v`)).res?.rows[0].v;
+  const r = [await q('dir', 'inviter', null, '{professeur}'), await q('dir', 'inviter', null, '{gestionnaire}'), await q('gest', 'inviter', null, '{gestionnaire}'),
+    await q('dir', 'desactiver', U.prof), await q('dir', 'desactiver', U.gest), await q('dir', 'desactiver', U.dir), await q('dir', 'lien_mot_de_passe', U.dir),
+    await q('prof', 'desactiver', U.prof2), await q('dir', 'supprimer', U.prof), await q('dir', 'desactiver', '00000000-0000-0000-0000-0000000000ff')];
+  const attendu = [true, false, true, true, false, false, true, false, false, false];
+  const ap = await as('anon', `select peut_gerer_compte('inviter')`); const a1 = await as('dir', `select peut_gerer_compte('desactiver', '${U.prof}') v`, 'aal1');
+  return JSON.stringify(r) === JSON.stringify(attendu) && !ap.ok && a1.res?.rows[0].v === false ? true : JSON.stringify(r); });
+await test('comptes : les actions de la fonction serveur sont inscrites au journal (et refusées sans droit)', async () => {
+  const a = await as('dir', `select journaliser_compte('desactiver', '${U.prof}')`); const b = await as('prof', `select journaliser_compte('desactiver', '${U.prof2}')`);
+  const j = await db.query(`select auteur, operation from journal_audit where table_nom='comptes' and ligne_id='${U.prof}'`);
+  return a.ok && !b.ok && j.rows.length === 1 && j.rows[0].auteur === U.dir && j.rows[0].operation === 'DESACTIVER'; });
+const NOUVEAU = '00000000-0000-0000-0000-0000000000a1';
+await db.exec(`insert into auth.users(id, email) values ('${NOUVEAU}', 'nouveau@exemple.test')`);
+await test('comptes : profil d’un invité créé avec ses rôles, élève et gestionnaire refusés', async () => {
+  const x = await as('dir', `select creer_profil_compte('${NOUVEAU}', 'Nouveau', 'Prof', '{gestionnaire}')`);
+  const y = await as('dir', `select creer_profil_compte('${NOUVEAU}', 'Nouveau', 'Prof', '{eleve}')`);
+  const z = await as('prof', `select creer_profil_compte('${NOUVEAU}', 'Nouveau', 'Prof', '{professeur}')`);
+  const vide = (await db.query(`select count(*)::int n from profils where id='${NOUVEAU}'`)).rows[0].n === 0;
+  const ok = await as('dir', `select creer_profil_compte('${NOUVEAU}', ' Nouveau ', 'Prof', '{professeur,professeur_principal}')`);
+  const r = await db.query(`select p.nom, array_agg(ur.role::text order by ur.role) roles, max(ur.created_by::text) par from profils p join user_roles ur on ur.user_id=p.id where p.id='${NOUVEAU}' group by p.nom`);
+  return !x.ok && !y.ok && !z.ok && vide && ok.ok && r.rows[0].nom === 'Nouveau' && r.rows[0].roles.length === 2 && r.rows[0].par === U.dir; });
+
+// Conservation : données d'une année précédente (triggers coupés pour la préparation seulement).
+await db.exec(`set session_replication_role = replica;
+  insert into annees_scolaires(id, libelle, debut, fin, active) values ('00000000-0000-0000-0000-0000000000b1', '2024-2025', '2024-09-01', '2025-07-04', false);
+  insert into periodes(id, annee_id, numero, libelle, debut, fin, verrouillee) values ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000b1', 1, 'T1', '2024-09-01', '2024-11-30', true);
+  insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl5}', '00000000-0000-0000-0000-0000000000b2', 'valide');
+  insert into appels(cours_id, valide_a) values ('00000000-0000-0000-0000-0000000000b3', '2024-10-01 09:00+02');
+  insert into cours(id, enseignement_id, debut, fin) values ('00000000-0000-0000-0000-0000000000b3', '${ensEps}', '2024-10-01 08:00+02', '2024-10-01 09:00+02');
+  insert into presences(cours_id, eleve_id, statut) values ('00000000-0000-0000-0000-0000000000b3', '${sarah}', 'absent');
+  insert into passages_infirmerie(eleve_id, arrivee_a) values ('${sarah}', '2024-10-02 10:00+02');
+  insert into absences_prevues(eleve_id, debut, fin, type, motif) select '${sarah}', '2024-10-03', '2024-10-04', type, 'Ancien' from absences_prevues limit 1;
+  insert into evaluations(id, enseignement_id, periode_id, titre, date_eval) values ('00000000-0000-0000-0000-0000000000b4', '${ensEps}', '00000000-0000-0000-0000-0000000000b2', 'Ancienne', '2024-10-05');
+  insert into notes(evaluation_id, eleve_id, statut, valeur) values ('00000000-0000-0000-0000-0000000000b4', '${sarah}', 'note', 12);
+  insert into appreciations_generales(eleve_id, periode_id, texte) values ('${sarah}', '00000000-0000-0000-0000-0000000000b2', 'Ancien trimestre');
+  insert into eleves(id, nom, prenom, date_naissance, classe_id, deleted_at) values ('00000000-0000-0000-0000-0000000000b5', 'Parti', 'Ancien', '2012-01-01', '${cl5}', '2024-06-30');
+  insert into presences(cours_id, eleve_id, statut) values ('${C1}', '00000000-0000-0000-0000-0000000000b5', 'absent');
+  insert into journal_audit(horodatage, table_nom, operation) values ('2024-01-01', 'test', 'ANCIEN');
+  set session_replication_role = default;`);
+const compteAvant = async () => (await db.query(`select (select count(*) from presences p join cours c on c.id=p.cours_id where c.debut >= '2026-09-01')::int pres,
+  (select count(*) from notes n join evaluations e on e.id=n.evaluation_id where e.date_eval >= '2026-09-01')::int notes, (select count(*) from journal_audit where horodatage > now() - interval '1 day')::int jr`)).rows[0];
+const avantPurge = await compteAvant();
+await test('conservation : bilan sans rien effacer (direction), refusé au professeur et sans code', async () => {
+  const r = await as('dir', 'select purger_donnees_expirees(false) b'); const b = r.res?.rows[0].b;
+  const p = await as('prof', 'select purger_donnees_expirees(false)'); const a = await as('dir', 'select purger_donnees_expirees(false)', 'aal1');
+  const encore = (await db.query(`select count(*)::int n from presences where cours_id='00000000-0000-0000-0000-0000000000b3'`)).rows[0].n === 1;
+  return r.ok && b.purge === false && b.categories.vie_scolaire.presences >= 1 && b.categories.infirmerie.passages_infirmerie >= 1 && b.categories.notes.notes >= 1
+    && b.categories.eleves_partis.eleves === 1 && b.categories.journal.journal_audit >= 1 && !p.ok && !a.ok && encore ? true : JSON.stringify(b); });
+await test('conservation : la purge efface l’ancien, garde l’année en cours, une seule ligne au journal', async () => {
+  const maxId = (await db.query('select max(id) m from journal_audit')).rows[0].m;
+  const r = await as('dir', 'select purger_donnees_expirees(true) b'); if (!r.ok) return r.err;
+  const q = async sql => (await db.query(sql)).rows[0].n;
+  const reste = await q(`select (select count(*) from presences where cours_id='00000000-0000-0000-0000-0000000000b3') + (select count(*) from passages_infirmerie where arrivee_a < '2025-01-01')
+    + (select count(*) from absences_prevues where fin < '2025-01-01') + (select count(*) from notes where evaluation_id='00000000-0000-0000-0000-0000000000b4')
+    + (select count(*) from appreciations_generales where periode_id='00000000-0000-0000-0000-0000000000b2') + (select count(*) from eleves where id='00000000-0000-0000-0000-0000000000b5')
+    + (select count(*) from journal_audit where operation='ANCIEN') as n`);
+  const apres = await compteAvant();
+  const j = await db.query(`select operation, table_nom, apres from journal_audit where id > ${maxId} order by id`);
+  return Number(reste) === 0 && apres.pres === avantPurge.pres - 0 && apres.notes === avantPurge.notes
+    && j.rows.length === 1 && j.rows[0].operation === 'PURGE' && j.rows[0].apres.total > 0 ? true : JSON.stringify({ reste, avantPurge, apres, j: j.rows.map(x => x.operation + ':' + x.table_nom) }); });
+await test('conservation : hors purge, le journal reste impossible à effacer', async () => { try { await db.exec(`delete from journal_audit where operation='PURGE'`); return 'effacé'; } catch (e) { return true; } });
+await test('conservation : un journal récent n’est jamais effacé, même pendant une purge', async () => {
+  try { await db.exec(`begin; select set_config('lc.purge','on',true); delete from journal_audit where horodatage > now() - interval '1 day'; commit;`); await db.exec('rollback').catch(() => {}); return 'effacé'; }
+  catch (e) { await db.exec('rollback').catch(() => {}); return true; } });
+await test('conservation : les durées sont réglables par la direction, pas par un professeur', async () => {
+  const a = await as('dir', `update parametres set valeur='1' where cle='conservation_notes_annees' returning cle`);
+  const b = await as('prof', `update parametres set valeur='9' where cle='conservation_notes_annees' returning cle`);
+  await db.exec(`update parametres set valeur='0' where cle='conservation_notes_annees'`);
+  return a.ok && a.res.rows.length === 1 && (!b.ok || b.res.rows.length === 0); });
+await test('étape 8 : nouvelles fonctions fermées aux visiteurs', async () => {
+  const r = await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('mon_compte','liste_comptes','peut_gerer_compte','creer_profil_compte','purger_donnees_expirees','purge_limites','purge_regles','conservation_val','journaliser_compte')
+    and has_function_privilege('anon', p.oid, 'execute')`);
+  const s = await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('purge_limites','purge_regles','conservation_val') and has_function_privilege('authenticated', p.oid, 'execute')`);
+  return r.rows.length === 0 && s.rows.length === 0 ? true : r.rows.concat(s.rows).map(x => x.proname).join(','); });
 
 console.log(`\n${n - fails}/${n} tests réussis`);
 process.exit(fails ? 1 : 0);

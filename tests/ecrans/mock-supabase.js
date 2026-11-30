@@ -24,7 +24,7 @@
   [['EPS', '5e', 'Éducation physique et sportive — cycle 4', 'BO n° 31 du 30-7-2020', 2016, null], ['MA', '5e', 'Mathématiques — cycle 4 (nouveau programme)', 'BO n° 10 du 5-3-2026', 2026, null],
    ['EPS', '6e', 'Éducation physique et sportive — cycle 3', 'BO n° 31 du 30-7-2020', 2016, 2026], ['EPS', '6e', 'Éducation physique et sportive — cycle 3 (nouveau programme)', 'BO n° 22 du 28-5-2026', 2027, null],
    ['MA', '6e', 'Mathématiques — cycle 3', 'BO n° 16 du 17-4-2025', 2025, null]].forEach(([d, n, l, r, deb, fin]) => DB.programmes_officiels.push({ id: uid(), discipline: d, niveau: n, libelle: l, reference: r, rentree_debut: deb, rentree_fin: fin, officiel: true, actif: true, url: 'https://eduscol.education.gouv.fr/4362/enseigner-au-cycle-4', note: null, verifie_le: '2026-11-29' }));
-  Object.assign(DB, { fiches_fichiers: [], suivi_cahier: [], verifications_programmes: [] });
+  Object.assign(DB, { fiches_fichiers: [], suivi_cahier: [], verifications_programmes: [], user_roles: [] });
   const HOOKS = { sequences: o => { o.statut = o.statut || 'brouillon'; o.competences = o.competences || []; o.created_at = now(); return o; },
     fiches: o => { o.documents = o.documents || []; o.partagee = !!o.partagee; o.auteur_nom = 'Prof test'; const e = DB.enseignements.find(x => x.id === o.enseignement_id); if (e) { o.matiere_id = e.matiere_id; o.niveau = DB.classes.find(c => c.id === e.classe_id).niveau; } return o; },
     programmes_officiels: o => { o.officiel = false; o.actif = true; return o; },
@@ -62,6 +62,7 @@
     lt(c, v) { this.f.push(r => get(r, c) < v); return this; }
     lte(c, v) { this.f.push(r => get(r, c) <= v); return this; }
     in(c, v) { this.f.push(r => v.includes(get(r, c))); return this; }
+    like(c, pat) { const re = new RegExp('^' + pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$'); this.f.push(r => re.test(String(get(r, c) ?? ''))); return this; }
     is(c, v) { this.f.push(r => (get(r, c) ?? null) === v); return this; }
     or() { return this; }
     not(c, op, v) { if (op === 'is') this.f.push(r => (get(r, c) ?? null) !== v); return this; }
@@ -73,6 +74,7 @@
     update(v) { this.op = 'update'; this.vals = v; return this; }
     delete() { this.op = 'delete'; return this; }
     run() {
+      (window.__lectures = window.__lectures || []).push(this.t);
       if (offline()) return { data: null, error: ERR };
       const T = DB[this.t]; if (!T) return { data: null, error: { message: 'table inconnue ' + this.t } };
       if (this.op === 'insert') { this.rows.forEach(r => T.push(HOOK_(this.t, { id: uid(), created_at: now(), statut: this.t === 'punitions' ? (/retenue/i.test(r.type) ? 'demandee' : 'a_faire') : undefined, annulee: false, ...r, arrivee_a: this.t === 'passages_infirmerie' ? now() : r.arrivee_a }))); return { data: null, error: null }; }
@@ -335,7 +337,57 @@
         return { eleve_id: x.eleve_id, competence_id: x.competence_id, nb: x.v.length, moyenne: moy == null ? null : r2(moy), niveau_propose: prop, niveau_retenu: x.o ?? prop, modifie: x.o != null }; });
     },
   });
+  // ---------- Faux service de connexion (comptes fictifs, mots de passe de test) ----------
+  const AUTH = window.__AUTH = window.__AUTH || {};
+  Object.assign(AUTH, { invocations: [], resets: [], mdp: null, opts: null,
+    utilisateurs: AUTH.utilisateurs || (() => { try { return JSON.parse(localStorage.getItem('mock_auth_utilisateurs')); } catch { return null; } })() || {
+      'prof@exemple.test': { id: '00000000-0000-0000-0000-0000000000c1', mdp: 'Test-Prof-2026', nom: 'Benali', prenom: 'Karim', roles: ['professeur'], facteurs: [] },
+      'direction@exemple.test': { id: '00000000-0000-0000-0000-0000000000c2', mdp: 'Test-Direction-2026', nom: 'Directeur', prenom: 'Test', roles: ['direction', 'administrateur'], facteurs: [] } },
+    minutes: AUTH.minutes ?? 30 });
+  AUTH.comptes = AUTH.comptes || Object.values(AUTH.utilisateurs).map(u => ({ id: u.id, nom: u.nom, prenom: u.prenom, email: Object.keys(AUTH.utilisateurs).find(k => AUTH.utilisateurs[k] === u), roles: u.roles, actif: true, banni: false, double_auth: false, derniere_connexion: null }));
+  const stock = () => AUTH.opts && AUTH.opts.auth && AUTH.opts.auth.storage;
+  const lireSession = () => { try { return JSON.parse(stock().getItem(AUTH.opts.auth.storageKey)); } catch { return null; } };
+  const ecrireSession = x => x ? stock().setItem(AUTH.opts.auth.storageKey, JSON.stringify(x)) : stock().removeItem(AUTH.opts.auth.storageKey);
+  const garderMock = () => { try { localStorage.setItem('mock_auth_utilisateurs', JSON.stringify(AUTH.utilisateurs)); } catch { /* rien */ } };
+  const userDe = sess => sess && Object.values(AUTH.utilisateurs).find(u => u.id === sess.user.id);
+  const ok_ = data => Promise.resolve({ data, error: null }), ko_ = m => Promise.resolve({ data: null, error: { message: m } });
+  const auth = {
+    getSession: () => ok_({ session: lireSession() }),
+    getUser: () => ok_({ user: (lireSession() || {}).user || null }),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    signInWithPassword: ({ email, password }) => { const u = AUTH.utilisateurs[email]; if (!u || u.mdp !== password) return ko_('Invalid login credentials');
+      const sess = { access_token: 'jeton-test', user: { id: u.id, email }, aal: 'aal1' }; ecrireSession(sess); return ok_({ session: sess }); },
+    signOut: () => { ecrireSession(null); return ok_(null); },
+    resetPasswordForEmail: (email, o) => { AUTH.resets.push({ email, o }); return ok_({}); },
+    updateUser: ({ password }) => { AUTH.mdp = password; return ok_({ user: (lireSession() || {}).user }); },
+    mfa: {
+      getAuthenticatorAssuranceLevel: () => { const sess = lireSession(), u = userDe(sess); return ok_({ currentLevel: sess ? sess.aal : null, nextLevel: u && u.facteurs.some(f => f.status === 'verified') ? 'aal2' : (sess ? sess.aal : null) }); },
+      listFactors: () => { const u = userDe(lireSession()); const all = u ? u.facteurs : []; return ok_({ all, totp: all.filter(f => f.status === 'verified') }); },
+      enroll: () => { const u = userDe(lireSession()); const f = { id: uid(), status: 'unverified', factor_type: 'totp' }; u.facteurs.push(f);
+        return ok_({ id: f.id, type: 'totp', totp: { qr_code: 'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>', secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/test' } }); },
+      unenroll: ({ factorId }) => { const u = userDe(lireSession()); u.facteurs = u.facteurs.filter(f => f.id !== factorId); return ok_({}); },
+      challengeAndVerify: ({ factorId, code }) => { const sess = lireSession(), u = userDe(sess), f = u && u.facteurs.find(x => x.id === factorId);
+        if (!f || code !== '123456') return ko_('Invalid TOTP code entered'); f.status = 'verified'; sess.aal = 'aal2'; ecrireSession(sess); garderMock(); return ok_({}); } } };
+  const fonctions = { invoke: (nom, { body }) => { AUTH.invocations.push({ nom, body });
+    if (body.email === 'existe@exemple.test') return Promise.resolve({ data: null, error: { message: 'Edge Function returned a non-2xx status code', context: { json: async () => ({ erreur: 'Un compte existe déjà avec cette adresse.' }) } } });
+    const c = AUTH.comptes.find(x => x.id === body.user_id);
+    if (body.action === 'inviter') { const id = uid(); AUTH.comptes.push({ id, nom: body.nom, prenom: body.prenom, email: body.email, roles: body.roles, actif: true, banni: false, double_auth: false, derniere_connexion: null }); return ok_({ ok: true, user_id: id, lien: 'https://exemple.test/auth/v1/verify?token=abc&type=invite' }); }
+    if (body.action === 'desactiver' && c) c.actif = false; if (body.action === 'reactiver' && c) c.actif = true; if (body.action === 'reinitialiser_2fa' && c) c.double_auth = false;
+    if (body.action === 'lien_mot_de_passe') return ok_({ ok: true, lien: 'https://exemple.test/auth/v1/verify?token=def&type=recovery' });
+    return ok_({ ok: true }); } };
+  Object.assign(RPC, {
+    mon_compte() { const sess = lireSession(), u = userDe(sess); if (!u) return null;
+      return { id: u.id, nom: u.nom, prenom: u.prenom, actif: true, roles: u.roles, double_auth_requise: u.roles.some(r => ['gestionnaire', 'administrateur', 'direction', 'vie_scolaire'].includes(r)), double_auth_ok: sess.aal === 'aal2', deconnexion_inactivite_min: AUTH.minutes }; },
+    liste_comptes() { const sess = lireSession(), u = userDe(sess); if (!u || !u.roles.includes('direction') || sess.aal !== 'aal2') throw new Error('Réservé à l\'administration.'); return AUTH.comptes; },
+    purger_donnees_expirees({ p_confirmer }) { const sess = lireSession(), u = userDe(sess); if (!u || !u.roles.includes('direction') || sess.aal !== 'aal2') throw new Error('Réservé à l\'administration (direction, administrateur).');
+      const cats = AUTH.purge ? {} : { vie_scolaire: { presences: 12, absences_prevues: 2 }, notes: { notes: 30 }, journal: { journal_audit: 5 } }; const total = Object.values(cats).reduce((a, c) => a + Object.values(c).reduce((x, y) => x + y, 0), 0);
+      if (p_confirmer) AUTH.purge = true;
+      return { limites: { vie_scolaire: '2026-09-01', notes: '2026-09-01', journal: '2025-11-30T00:00:00Z' }, categories: cats, total, purge: !!p_confirmer }; } });
+  DB.parametres.push(...[['conservation_vie_scolaire_annees', 0], ['conservation_notes_annees', 0], ['conservation_competences_annees', 2], ['conservation_punitions_annees', 0], ['conservation_sanctions_annees', 2],
+    ['conservation_incidents_annees', 0], ['conservation_observations_annees', 0], ['conservation_infirmerie_annees', 0], ['conservation_eleves_partis_mois', 12], ['conservation_journal_mois', 12]].map(([cle, valeur]) => ({ cle, valeur })));
+
   const client = {
+    auth, functions: fonctions,
     from: t => new Q(t),
     rpc: (n, a) => Promise.resolve().then(() => {
       window.__appels_rpc.push(n);
@@ -344,5 +396,5 @@
       try { return { data: RPC[n](a || {}), error: null }; } catch (e) { return { data: null, error: { message: e.message } }; }
     }),
   };
-  window.supabase = { createClient: () => client };
+  window.supabase = { createClient: (u, k, o) => { AUTH.opts = o; return client; } };
 })();

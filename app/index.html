@@ -6,12 +6,11 @@
 <title>Luqmân Campus · Administration</title>
 <meta name="theme-color" content="#0A2E2A">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0A2E2A">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+<link href="fonts/polices.css" rel="stylesheet">
 <style>
   :root { --vert:#0A2E2A; --or:#D4A017; --sarcelle:#0D9488; --sable:#F6F1E7; --carte:#fff; --texte:#1c2b29; --doux:#5d6b68; --filet:#e4dccb; --rouge:#b3261e; --ok:#1b7a4b; }
   * { box-sizing:border-box; }
@@ -48,6 +47,13 @@
   .doux { color:var(--doux); font-size:13px; }
   .pastille { display:inline-block; background:#fdeceb; color:var(--rouge); border-radius:999px; padding:1px 8px; font-size:12px; margin:1px 3px 1px 0; }
   .ligne-err td { background:#fff8f7; }
+  .compte { margin-left:auto; text-align:right; font-size:13px; }
+  .compte button { font:inherit; font-size:13px; background:transparent; color:#fff; border:1px solid #cfe3df; border-radius:8px; padding:5px 10px; cursor:pointer; margin-left:6px; }
+  .acces { max-width:420px; margin:30px auto; }
+  .acces label { display:block; font-size:13px; color:var(--doux); margin:10px 0 4px; }
+  .acces input[type=email], .acces input[type=password], .acces input[type=text] { width:100%; }
+  .qr { display:block; width:200px; height:200px; margin:10px auto; background:#fff; }
+  .lien-copie { word-break:break-all; background:#f1ecdf; padding:8px; border-radius:8px; font-size:12.5px; }
   code { background:#f1ecdf; padding:1px 5px; border-radius:4px; font-size:12.5px; }
 </style>
 </head>
@@ -55,6 +61,7 @@
 <header>
   <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#0A2E2A"/><g fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M72 30 A28 28 0 1 0 72 70"/><path d="M42 32 V64 H62"/></g><polygon points="77,14.5 81.5,19 77,23.5 72.5,19" fill="#D4A017"/></svg>
   <div><h1>Luqmân Campus</h1><small>Vie scolaire · notes · bulletins · administration</small></div>
+  <div id="compte" class="compte"></div>
 </header>
 <div id="bandeau" class="bandeau" hidden><strong>Mode test :</strong> accès libre, données fictives uniquement. N'entrez aucune vraie donnée d'élève. Ce mode sera retiré avant la mise en service.</div>
 <nav id="nav"></nav>
@@ -63,8 +70,18 @@
 <script src="vendor/supabase-2.119.2.js"></script>
 <script src="config.js"></script>
 <script>
+// Lien d'invitation ou de mot de passe oublié : on note son type avant que la librairie ne lise (et n'efface) l'adresse.
+const LIEN_AUTH = (() => { const h = new URLSearchParams(location.hash.slice(1)); return { type: h.get('type'), erreur: h.get('error_description') }; })();
+// Session : gardée pour l'onglet seulement, sauf si « Rester connecté sur cet appareil » est coché (clés lc_*, vidées à la déconnexion).
+const STOCKAGE_SESSION = {
+  getItem: k => { try { return sessionStorage.getItem(k) ?? localStorage.getItem(k); } catch { return null; } },
+  setItem: (k, v) => { try { (localStorage.getItem('lc_auth_garder') === '1' ? localStorage : sessionStorage).setItem(k, v); } catch { /* stockage indisponible */ } },
+  removeItem: k => { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch { /* rien */ } }
+};
 // Pas de nouvelles tentatives automatiques (8 s d'attente hors ligne) : une saisie qui échoue part dans la file hors ligne.
-const sb = supabase.createClient(window.LC.url, window.LC.key, { auth: { persistSession: false }, db: { retry: false, timeout: 10000 } });
+const sb = supabase.createClient(window.LC.url, window.LC.key, {
+  auth: { persistSession: true, storage: STOCKAGE_SESSION, storageKey: 'lc_auth', autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+  db: { retry: false, timeout: 10000 } });
 if (window.LC.modeTest) document.getElementById('bandeau').hidden = false;
 if (window.self !== window.top) document.body.classList.add('cadre');
 
@@ -277,6 +294,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 <script src="conseil.js?v=2"></script>
 <script src="edt.js?v=3"></script>
 <script src="pedagogie.js?v=3"></script>
-<script>charger().then(ok => ok && dessiner());</script>
+<script src="connexion.js?v=1"></script>
 </body>
 </html>
