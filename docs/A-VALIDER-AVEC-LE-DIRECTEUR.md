@@ -60,5 +60,11 @@ Chaque point indique ce qui est fait aujourd'hui et ce qu'il faut décider.
 46. **Qui gère les comptes.** Aujourd'hui : direction et administrateurs créent, désactivent les comptes et réinitialisent la double authentification ; seul le gestionnaire crée ou modifie un gestionnaire ; personne ne peut se désactiver lui-même. *Décider : à rapprocher du point 39.*
 47. **Projet de production.** Nouveau projet Supabase payant (offre Pro, tarif à vérifier sur supabase.com) avec sauvegardes quotidiennes ; le projet de test reste pour les essais, sans aucune vraie donnée. *Décider : budget, et qui garde l'accès au tableau de bord (Ahmed seul ? une deuxième personne de confiance en secours ?).*
 
+## Reprise des fonctions de Pronote (`docs/REPRISE-PRONOTE.md`)
+48. **Cahier de textes : titre, catégorie, thèmes de séance.** Comme dans Pronote (filtre par thème pour les élèves). *Décider avec les professeurs : utile ou trop lourd à saisir ?*
+49. **Langues de l'appli.** Langue et accessibilité sont obligatoires (décision d'Ahmed). *Décider : quelles langues pour les familles (français seul, ou aussi arabe, etc.) ?*
+50. **Cantine.** Le directeur a son site `cantine.ecole-luqman.fr`. *Décider : simple lien depuis Campus, ou échange de données (élèves inscrits, absences au repas) ?*
+51. **Encouragements et valorisations.** Saisis par les professeurs et la vie scolaire, visibles des familles en phase 2. *Décider : liste des valorisations, et sont-elles reprises sur le bulletin ?*
+
 ## À compléter aux étapes suivantes
 - Espace familles (phase 2) : comptes élèves et parents, consentements (photos), information des familles.
