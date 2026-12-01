@@ -1,0 +1,63 @@
+# Reprise des fonctions de Pronote — décisions d'Ahmed (1-12-2026) et plan
+
+Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seule, aucune donnée relevée), le 1-12-2026. La version complète est le client Pronote (logiciel) : d'autres fonctions y existent, à regarder plus tard. Ne figurent ici que les fonctions **absentes ou partielles** dans Campus.
+
+## Étape 9 — Vie scolaire (priorité : le suivi des absences est un point majeur du collège)
+- **Rubriques de la feuille d'appel** réglables par la direction (oubli de matériel, travail non fait, leçon non apprise, défaut de carnet…), avec un **compteur visible** à côté de chaque élève pendant l'appel. Le compteur part d'une date de début réglable (par défaut : début de la période).
+- **Encouragements et valorisations** (le positif), saisis par les professeurs comme par la vie scolaire.
+- **Punition et exclusion de cours** directement depuis l'appel.
+- **Récapitulatif des absences renforcé** : filtres (non réglées, non justifiées, au-delà de N demi-journées, période), demi-journées brutes et justifiées, taux d'absence, retards en minutes, par élève, classe et période, export. Repère légal : signalement au-delà de 4 demi-journées non justifiées dans le mois (code de l'éducation, art. L. 131-8, à vérifier lors de l'étape).
+- **Récapitulatif des rubriques** de l'appel (par classe et période, filtre « dont je suis l'auteur ») et **tableau des punitions et sanctions par type** : peu de travail une fois les compteurs en place.
+- **Carnet de correspondance numérique**, côté personnel maintenant, côté familles avec l'espace familles.
+- Cantine : site du directeur `cantine.ecole-luqman.fr`, pas de module cantine dans Campus (lien ou échange de données à voir, point 50). Pas d'internat.
+
+## Étape 10 — Notes et bulletins
+- **Réglages du calcul de la moyenne** : devoir facultatif, devoir compté seulement s'il monte la moyenne, bonus et malus, arrondi (supérieur ou au plus proche), pondération de la meilleure ou de la plus mauvaise note, moyenne de référence (groupe ou classe).
+- **Sous-matières** avec leur coefficient (par exemple Français : grammaire, rédaction).
+- **Relevé de notes**, avec les appréciations du relevé, séparé du bulletin.
+- **Copier la liste (CSV)** sur les tableaux.
+- **Dictée vocale** des appréciations.
+- **Parcours éducatifs** (avenir, citoyen, santé, éducation artistique et culturelle) et **engagements** de l'élève (délégué, éco-délégué…), avec leur place sur le bulletin.
+- **Anciens bulletins** : importer les bulletins des années précédentes (PDF exportés de Pronote), rangés par élève. Avec de vraies données : seulement après la mise en service (étape 0b).
+- Les « avis pour le professeur principal » de Pronote sont les appréciations : rien de plus à faire.
+
+## Étape 11 — Page d'accueil et emploi du temps
+- **Accueil personnalisable** (blocs à choisir et à déplacer) : emploi du temps de la semaine avec raccourcis sur chaque cours (appel, cahier de textes, notes, évaluations, appréciations), bloc Bulletins (date du conseil, appréciations et devoirs saisis), cahiers de textes à saisir, remplacements, agenda.
+- **Agenda complet** de l'établissement (conseils, réunions, portes ouvertes, vacances, fêtes).
+- **Pense-bête** dans les paramètres du professeur.
+- **Planning sur toute l'année** (plusieurs semaines).
+- **Remplacements et cours non assurés** (propositions, cumul par professeur, suite donnée).
+- **Services** : volume horaire, nombre de devoirs, périodes, sous-services.
+- **Export vers l'agenda du téléphone** (iCal) : un bouton dans les paramètres, pas prioritaire.
+- Pas d'emploi du temps des salles ni du matériel pour l'instant.
+
+## Étape 12 — Cahier de textes et outils pédagogiques
+- **Mode de rendu** du travail (en ligne ou sur papier) et dépôt de la copie de l'élève.
+- **Visa** du cahier de textes par la direction et par l'inspecteur.
+- **Ressources pour les élèves** (documents, sites, sujets, corrigés, travaux rendus).
+- **Banque de QCM** pour toutes les matières (création, partage, résultats).
+- À voir plus tard : titre, catégorie et thèmes de séance (avec le directeur et les professeurs, point 48) ; planning des cahiers de textes (Ahmed veut d'abord le voir) ; devoirs sur table, vision élève et suivi du travail, à développer plus tard.
+
+## Étape 13 — Résultats, orientation, stage, rencontres
+- **Tableau des résultats** de la classe (redoublant, projet d'accompagnement, établissement précédent, rang, total du socle pour le brevet).
+- **Vœux et décisions d'orientation** (3e).
+- **Fiche brevet / certificat de formation générale**.
+- **Suivi sur plusieurs années**.
+- **Stage** : fiche de stage, entreprises, stagiaires (stage de découverte, stage de 3e).
+- **Rencontres parents-professeurs** : souhaits, disponibilités, planning des rendez-vous.
+- Pas de livret scolaire du lycée, pas de Parcoursup.
+
+## Étape 14 — Annuaires et compte
+- **Trombinoscope** (élèves, équipe pédagogique, personnel).
+- **Responsables légaux** (liste, coordonnées) : données personnelles des familles ; information des familles et RGPD avant de saisir de vraies données.
+- **Notifications** (obligatoire), avec le **droit à la déconnexion** (obligatoire, mêmes réglages que Pronote) : plages sans notification, jours de repos.
+- **Langue et accessibilité** (obligatoire) : taille du texte, contraste, police adaptée aux élèves dyslexiques, langues (point 49).
+
+## Avec l'espace familles (phase 2)
+- Communication : casier numérique, informations et sondages, discussions, listes de diffusion, rendez-vous.
+- Carnet de correspondance côté familles, vision élève du cahier de textes.
+- Forum pédagogique : espace d'échange par classe, animé et modéré par le professeur (à décider).
+
+## Questions ouvertes
+- Compétences : explications données à Ahmed le 1-12-2026, décision à prendre (référentiels par matière, compétences numériques, difficultés et points d'appui).
+- Récapitulatif des missions : utile seulement si le collège compte les heures hors cours du personnel (surveillances, permanences, accompagnement). À décider.

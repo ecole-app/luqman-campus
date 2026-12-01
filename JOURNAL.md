@@ -220,3 +220,7 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Fonction `gerer-comptes` déployée (éditeur du tableau de bord, code identique au dépôt : SHA-256 c934d24f64ae4c09…), « Verify JWT with legacy secret » coupé (la fonction vérifie elle-même) ; en réel : préliminaire CORS 200, sans connexion 401, faux jeton 401.
 - Vrai site : 24 écrans sans erreur (dont Comptes et Données (RGPD) en mode test), 52 requêtes sans erreur, polices servies par l'appli, écran de connexion OK.
 - Reste à faire par Ahmed (réglages de son compte Supabase) : Authentication › URL Configuration (Site URL + Redirect URL = adresse de l'appli) pour que les liens d'invitation ramènent à l'appli ; puis un essai réel de connexion avec un compte de test (je ne saisis pas de mot de passe).
+
+## 2026-12-01 — Analyse de Pronote et plan de reprise
+- Tour de l'espace professeur de Pronote (version web sur PC), en lecture seule : aucune donnée relevée ni enregistrée (ni fichier, ni dépôt, ni mémoire), variables du navigateur effacées.
+- Décisions d'Ahmed sur chaque fonction absente ou partielle → `docs/REPRISE-PRONOTE.md` (étapes 9 à 14 + phase 2). Points 48 à 51 pour le directeur.
