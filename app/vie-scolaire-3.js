@@ -25,6 +25,8 @@
   const dateOk = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d ?? ''));
   const vs = () => !!(R.droits && R.droits.vie_scolaire);
   const adm = () => !!(R.droits && R.droits.admin);
+  const cpe = () => !!(R.droits && R.droits.cpe);   // CPE, direction : alerte légale, suivis d'absentéisme, « non justifiée »
+  window.LCVS.estCPE = cpe;
 
   // Export CSV : point-virgule, BOM pour Excel ; une cellule qui commence par = + - @ est neutralisée (pas de formule).
   const q = v => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
@@ -51,7 +53,7 @@
 
   // ---------- Base commune : droits, périodes, réglages ----------
   async function chargerBase() {
-    if (!R.droits) { const d = await sb.rpc('mes_droits_vie_scolaire'); R.droits = d.error || !d.data ? { admin: false, vie_scolaire: false, classes_pp: [] } : d.data; }
+    if (!R.droits) { const d = await sb.rpc('mes_droits_vie_scolaire'); R.droits = d.error || !d.data ? { admin: false, cpe: false, vie_scolaire: false, classes_pp: [] } : d.data; }
     if (!R.periodes.length) { const r = await sb.from('periodes').select('id,libelle,debut,fin,annees_scolaires!inner(active)').eq('annees_scolaires.active', true).order('numero'); R.periodes = r.data || []; }
     const p = await sb.from('parametres').select('cle,valeur').in('cle', PARAMS);
     (p.data || []).forEach(x => { R.params[x.cle] = x.valeur; });
@@ -108,13 +110,13 @@
       const mx = x.max_dj_nj_mois, alerte = mx >= s10 ? `<span class="tag err">${mx} en ${esc(moisFr(x.mois_max))} · alerte forte</span>`
         : mx >= s4 ? `<span class="tag err">${mx} en ${esc(moisFr(x.mois_max))}</span>` : mx ? `${mx} <span class="petit">(${esc(moisFr(x.mois_max))})</span>` : '0';
       const suivi = (x.dernier_suivi ? `${esc(ACTIONS[x.dernier_suivi] || x.dernier_suivi)} <span class="petit">${jourFr(x.dernier_suivi_le)}</span>` : '<span class="petit">—</span>')
-        + (vs() ? ` <button class="lien" data-suivi="${x.eleve_id}">+ action</button>` : '');
-      const form = R.suiviPour === x.eleve_id ? `<tr><td colspan="10"><div class="edit"><select id="r-action">${Object.entries(ACTIONS).map(([k, v]) => opt(k, v)).join('')}</select>
+        + ` <button class="lien" data-suivi="${x.eleve_id}">+ action</button>`;
+      const form = cpe() && R.suiviPour === x.eleve_id ? `<tr><td colspan="10"><div class="edit"><select id="r-action">${Object.entries(ACTIONS).map(([k, v]) => opt(k, v)).join('')}</select>
         <input id="r-comm" placeholder="Commentaire (qui, quoi, suite prévue)" style="flex:1;min-width:180px"><button class="b" id="r-suivi-ok">Enregistrer l’action</button></div></td></tr>` : '';
       return `<tr><td><button class="lien" data-fiche="${e.id}">${esc(nomEleve(e))}</button></td><td>${esc(nomClasse(e.classe_id))}</td><td><strong>${x.demi_journees}</strong></td>
         <td>${x.dj_non_justifiees ? `<span class="tag err">${x.dj_non_justifiees}</span>` : 0}</td><td>${x.dj_non_reglees ? `<span class="tag att">${x.dj_non_reglees}</span>` : 0}</td>
         <td>${x.heures_absence}</td><td>${x.taux_absence == null ? '—' : num(x.taux_absence) + ' %'}</td><td>${x.retards}${x.minutes_retard ? ` <span class="petit">(${x.minutes_retard} min)</span>` : ''}</td>
-        <td>${alerte}</td><td>${suivi}</td></tr>${form}`; }).join('');
+        ${cpe() ? `<td>${alerte}</td><td>${suivi}</td>` : ''}</tr>${form}`; }).join('');
     const mode = P('absences_demi_journee_mode', 'un_cours') === 'complete' ? 'seulement si tous les cours de la demi-journée sont manqués' : 'dès qu’un cours est manqué';
     return `<div class="carte"><h2>Récapitulatif des absences</h2>${barreFiltres()}
       <div class="barre"><label class="petit"><input type="checkbox" id="r-nj" ${R.f.nj ? 'checked' : ''}> non justifiées</label><label class="petit"><input type="checkbox" id="r-nr" ${R.f.nr ? 'checked' : ''}> à régler</label>
@@ -122,9 +124,9 @@
         <select id="r-tri" title="Tri">${[['dj', 'Tri : demi-journées'], ['nj', 'Tri : non justifiées'], ['nr', 'Tri : à régler'], ['taux', 'Tri : taux'], ['retards', 'Tri : retards'], ['nom', 'Tri : nom']].map(([k, v]) => opt(k, v, R.f.tri === k)).join('')}</select>
         <button class="b" id="r-csv">Exporter (CSV)</button></div>
       <p class="doux">${l.length} élève(s) · ${tot('demi_journees')} demi-journées d’absence, dont ${tot('dj_non_justifiees')} non justifiées et ${tot('dj_non_reglees')} à régler · ${tot('heures_absence')} cours manqués · ${tot('retards')} retards (${tot('minutes_retard')} min)</p>
-      ${lignes ? `<div class="tablewrap"><table class="recap"><tr><th>Élève</th><th>Classe</th><th>Demi-journées</th><th>Non justifiées</th><th>À régler</th><th>Cours manqués</th><th>Taux</th><th>Retards</th><th>Non justifiées sur un mois (max)</th><th>Dernière action</th></tr>${lignes}</table></div>` : '<p class="doux">Aucun élève avec ces critères.</p>'}
+      ${lignes ? `<div class="tablewrap"><table class="recap"><tr><th>Élève</th><th>Classe</th><th>Demi-journées</th><th>Non justifiées</th><th>À régler</th><th>Cours manqués</th><th>Taux</th><th>Retards</th>${cpe() ? '<th>Non justifiées sur un mois (max)</th><th>Dernière action</th>' : ''}</tr>${lignes}</table></div>` : '<p class="doux">Aucun élève avec ces critères.</p>'}
       <p class="petit">Demi-journée comptée ${mode} (réglable ; pour l’instant le réglage vaut pour ce récapitulatif et les alertes, la fiche élève et les bulletins comptent dès un cours manqué). « À régler » : absence pas encore traitée par la vie scolaire (justifiée ou déclarée non justifiée dans la fiche de l’élève).
-      Repère : à partir de ${s4} demi-journées d’absence sans motif légitime ni excuse valable dans le mois, le chef d’établissement saisit l’autorité académique (code de l’éducation, art. L. 131-8) ; seuil d’alerte renforcée : ${s10}.${vs() ? '' : ' Tu vois les classes dont tu es professeur principal.'}</p></div>`;
+      ${cpe() ? `Repère : à partir de ${s4} demi-journées d’absence sans motif légitime ni excuse valable dans le mois, le chef d’établissement saisit l’autorité académique (code de l’éducation, art. L. 131-8) ; seuil d’alerte renforcée : ${s10}.` : ''}${vs() ? '' : ' Tu vois les classes dont tu es professeur principal.'}</p></div>`;
   }
   function vueRubRecap() {
     const cols = R.rubriques, par = {};
@@ -182,9 +184,10 @@
     };
     const cv = $('#r-csv'); if (cv) cv.onclick = () => {
       const l = listeAbs();
-      telecharger(`recap-absences-${R.du}-${R.au}.csv`, [['Élève', 'Classe', 'Cours saisis', 'Demi-journées', 'Non justifiées', 'À régler', 'Cours manqués', 'Taux (%)', 'Retards', 'Retards non justifiés', 'Minutes de retard', 'Non justifiées sur un mois (max)', 'Mois', 'Dernière action', 'Date']]
+      const lignesCsv = [['Élève', 'Classe', 'Cours saisis', 'Demi-journées', 'Non justifiées', 'À régler', 'Cours manqués', 'Taux (%)', 'Retards', 'Retards non justifiés', 'Minutes de retard', 'Non justifiées sur un mois (max)', 'Mois', 'Dernière action', 'Date']]
         .concat(l.map(x => { const e = eleveParId(x.eleve_id); return [nomEleve(e), nomClasse(e.classe_id), x.cours_saisis, x.demi_journees, x.dj_non_justifiees, x.dj_non_reglees, x.heures_absence, x.taux_absence == null ? '' : num(x.taux_absence),
-          x.retards, x.retards_non_justifies, x.minutes_retard, x.max_dj_nj_mois, x.mois_max || '', ACTIONS[x.dernier_suivi] || '', x.dernier_suivi_le ? jourFr(x.dernier_suivi_le) : '']; })));
+          x.retards, x.retards_non_justifies, x.minutes_retard, x.max_dj_nj_mois, x.mois_max || '', ACTIONS[x.dernier_suivi] || '', x.dernier_suivi_le ? jourFr(x.dernier_suivi_le) : '']; }));
+      telecharger(`recap-absences-${R.du}-${R.au}.csv`, cpe() ? lignesCsv : lignesCsv.map(r => r.slice(0, 11)));
       dire('ok', `${l.length} ligne(s) exportée(s).`); refaire();
     };
     const cr = $('#r-csv-rub'); if (cr) cr.onclick = () => {
@@ -309,7 +312,7 @@
     const [k, s, l, c, u] = await Promise.all([sb.rpc('compteurs_rubriques', { p_eleves: [id] }),
       sb.from('saisies_rubriques').select('id,rubrique_id,cours_id,jour,commentaire,created_at').eq('eleve_id', id).order('created_at', { ascending: false }).limit(40),
       sb.from('rubriques_appel').select('*').order('ordre'), sb.from('carnet_messages').select('*').eq('eleve_id', id).order('created_at', { ascending: false }),
-      vs() ? sb.from('suivis_absenteisme').select('*').eq('eleve_id', id).order('created_at', { ascending: false }) : { data: [], error: { message: 'réservé' } }]);
+      cpe() ? sb.from('suivis_absenteisme').select('*').eq('eleve_id', id).order('created_at', { ascending: false }) : { data: [], error: { message: 'réservé' } }]);
     R.toutes = l.data || [];
     R.fiche = { id, compteurs: k.data || [], depuis: (k.data || [])[0]?.depuis || null, saisies: s.data || [], carnet: c.data || [], suivis: u.data || [], suiviVisible: !u.error };
   }

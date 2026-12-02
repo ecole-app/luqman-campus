@@ -134,7 +134,7 @@
   // ---- Étape 9 : rubriques, exclusion de cours, récapitulatifs (règles simplifiées du serveur) ----
   const djDe = iso => new Date(iso).toLocaleDateString('sv', { timeZone: 'Europe/Paris' }) + (new Date(iso).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }) < '12:30' ? 'M' : 'A');
   Object.assign(RPC, {
-    mes_droits_vie_scolaire() { return DB.__droitsVS || { admin: true, vie_scolaire: true, personnel: true, classes_pp: [] }; },
+    mes_droits_vie_scolaire() { return DB.__droitsVS || { admin: true, cpe: true, vie_scolaire: true, personnel: true, classes_pp: [] }; },
     basculer_rubrique({ p_cours, p_eleve, p_rubrique, p_actif }) {
       const i = DB.saisies_rubriques.findIndex(x => x.cours_id === p_cours && x.eleve_id === p_eleve && x.rubrique_id === p_rubrique);
       if (p_actif && i < 0) { if (!DB.rubriques_appel.find(r => r.id === p_rubrique && r.actif)) throw new Error('Rubrique inconnue ou retirée'); DB.saisies_rubriques.push({ id: uid(), cours_id: p_cours, eleve_id: p_eleve, rubrique_id: p_rubrique, jour: jourP(), created_at: now() }); }
@@ -420,7 +420,7 @@
     return ok_({ ok: true }); } };
   Object.assign(RPC, {
     mon_compte() { const sess = lireSession(), u = userDe(sess); if (!u) return null;
-      return { id: u.id, nom: u.nom, prenom: u.prenom, actif: true, roles: u.roles, double_auth_requise: u.roles.some(r => ['gestionnaire', 'administrateur', 'direction', 'vie_scolaire'].includes(r)), double_auth_ok: sess.aal === 'aal2', deconnexion_inactivite_min: AUTH.minutes }; },
+      return { id: u.id, nom: u.nom, prenom: u.prenom, actif: true, roles: u.roles, double_auth_requise: u.roles.some(r => ['gestionnaire', 'administrateur', 'direction', 'cpe', 'vie_scolaire'].includes(r)), double_auth_ok: sess.aal === 'aal2', deconnexion_inactivite_min: AUTH.minutes }; },
     liste_comptes() { const sess = lireSession(), u = userDe(sess); if (!u || !u.roles.includes('direction') || sess.aal !== 'aal2') throw new Error('Réservé à l\'administration.'); return AUTH.comptes; },
     purger_donnees_expirees({ p_confirmer }) { const sess = lireSession(), u = userDe(sess); if (!u || !u.roles.includes('direction') || sess.aal !== 'aal2') throw new Error('Réservé à l\'administration (direction, administrateur).');
       const cats = AUTH.purge ? {} : { vie_scolaire: { presences: 12, absences_prevues: 2 }, notes: { notes: 30 }, journal: { journal_audit: 5 } }; const total = Object.values(cats).reduce((a, c) => a + Object.values(c).reduce((x, y) => x + y, 0), 0);

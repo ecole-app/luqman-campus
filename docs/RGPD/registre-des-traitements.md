@@ -25,7 +25,7 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 - **Responsables légaux** : *pas encore dans l'appli (espace familles, phase 2).*
 
 ## Destinataires
-- Personnel de l'établissement, selon son rôle (direction, administration, vie scolaire, professeurs, professeur principal) : droits contrôlés par la base de données.
+- Personnel de l'établissement, selon son rôle (direction, administration, CPE, vie scolaire (assistants d’éducation), professeurs, professeur principal) : droits contrôlés par la base de données.
 - Élèves et familles : espace familles (phase 2), pour leurs propres données.
 
 ## Sous-traitants et hébergement
@@ -37,7 +37,7 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 Voir `docs/RGPD/durees-de-conservation.md` (réglables dans l'appli, purge manuelle).
 
 ## Sécurité (article 32)
-Connexion par compte nominatif ; double authentification obligatoire pour la direction, l'administration et la vie scolaire (contrôlée par la base) ; droits par rôle appliqués par la base (sécurité au niveau des lignes) ; aucune clé secrète dans le code ; journal d'audit non modifiable ; déconnexion après 30 minutes sans activité ; données de l'appareil effacées à la déconnexion ; comptes désactivés et bannis au départ ; sauvegardes quotidiennes (offre payante) ; audit interne de sécurité (`docs/AUDIT-2026-11.md`) ; audit externe recommandé (point 40).
+Connexion par compte nominatif ; double authentification obligatoire pour la direction, l’administration, le CPE et la vie scolaire (contrôlée par la base) ; droits par rôle appliqués par la base (sécurité au niveau des lignes) ; aucune clé secrète dans le code ; journal d'audit non modifiable ; déconnexion après 30 minutes sans activité ; données de l'appareil effacées à la déconnexion ; comptes désactivés et bannis au départ ; sauvegardes quotidiennes (offre payante) ; audit interne de sécurité (`docs/AUDIT-2026-11.md`) ; audit externe recommandé (point 40).
 
 ## Droits des personnes
 Accès, rectification, limitation, opposition (selon la base légale), effacement quand il s'applique : demande au directeur. *Procédure et délai (1 mois) à préciser dans les mentions d'information.*

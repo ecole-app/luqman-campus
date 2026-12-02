@@ -15,7 +15,7 @@ const CLE_SECRETE = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').def
 // Adresse de l'appli (pour le retour après le lien) : variable LC_APP_URL, sinon le site de test.
 const APPLI = Deno.env.get('LC_APP_URL') ?? 'https://ecole-app.github.io/luqman-campus/app/index.html';
 const ORIGINES = (Deno.env.get('LC_ORIGINES') ?? 'https://ecole-app.github.io').split(',').map(s => s.trim());
-const ROLES = ['gestionnaire', 'administrateur', 'direction', 'vie_scolaire', 'professeur', 'professeur_principal'];
+const ROLES = ['gestionnaire', 'administrateur', 'direction', 'cpe', 'vie_scolaire', 'professeur', 'professeur_principal'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/;
 
