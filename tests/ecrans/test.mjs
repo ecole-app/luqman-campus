@@ -926,10 +926,13 @@ await clic('#ac-ics'); await w(600);
 ok('iCal : le bouton télécharge le planning de la semaine', await page.evaluate(() => /BEGIN:VCALENDAR/.test(window.__ics || '') && (window.__ics.match(/BEGIN:VEVENT/g) || []).length >= 6) && /Fichier téléchargé/.test(await texte()), await texte());
 await clic('#ac-perso'); await w(200);
 // Semaine suivante / cette semaine
+await page.evaluate(() => { window.__coursSauve = __DB.cours.slice(); const d = new Date(), dow = (d.getDay() + 6) % 7, a = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dow + 7), b = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dow + 14);
+  const gardes = __DB.cours.filter(c => { const t = new Date(c.debut); return t < a || t >= b; }); __DB.cours.length = 0; __DB.cours.push(...gardes); });
 await clic('#ac-suiv'); await page.waitForFunction(() => /Aucun cours cette semaine/.test(document.querySelector('#vue').innerText), { timeout: 8000 }).catch(() => {});
 ok('semaine suivante : pas de cours, bouton « Cette semaine »', /Aucun cours cette semaine/.test(await texte()) && !!(await page.$('#ac-cette')), (await texte()).replace(/\n/g, ' | ').slice(0, 600));
 await clic('#ac-cette'); await page.waitForFunction(() => document.querySelectorAll('.ac-c').length >= 6, { timeout: 8000 }).catch(() => {});
 ok('retour à la semaine en cours', (await page.$$('.ac-c')).length >= 6);
+await page.evaluate(() => { __DB.cours.length = 0; __DB.cours.push(...window.__coursSauve); });
 
 // Agenda (CPE / direction écrivent)
 await onglet('agenda'); await w(500);
