@@ -42,6 +42,7 @@ Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seu
 - **Tableau des résultats** de la classe (redoublant, projet d'accompagnement, établissement précédent, rang, total du socle pour le brevet).
 - **Vœux et décisions d'orientation** (3e).
 - **Fiche brevet / certificat de formation générale**.
+- **Compétences numériques (Pix)** (décision d'Ahmed, 2-12-2026) : Campus ne fait pas passer Pix (c'est la plateforme nationale), il **enregistre les résultats** de chaque élève : attestation de sensibilisation au numérique (6e), parcours IA (4e), certification Pix (3e : date, score, niveau par compétence, niveau global). Saisie à la main ou import du fichier exporté de Pix Orga si le collège y a accès. Affichés sur la fiche élève, la fiche brevet et le bilan de fin de cycle. Repères : note de service du 23-1-2026 (BO n° 6 du 5-2-2026), cadre de référence des compétences numériques (CRCN). Accès du collège à Pix Orga et Pix Certif : point 52.
 - **Suivi sur plusieurs années**.
 - **Stage** : fiche de stage, entreprises, stagiaires (stage de découverte, stage de 3e).
 - **Rencontres parents-professeurs** : souhaits, disponibilités, planning des rendez-vous.
@@ -59,5 +60,5 @@ Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seu
 - Forum pédagogique : espace d'échange par classe, animé et modéré par le professeur (à décider).
 
 ## Questions ouvertes
-- Compétences : explications données à Ahmed le 1-12-2026, décision à prendre (référentiels par matière, compétences numériques, difficultés et points d'appui).
+- Compétences : explications données à Ahmed le 1-12-2026. Compétences numériques : retenues (Pix, étape 13). Reste à décider : référentiels par matière, difficultés et points d'appui.
 - Récapitulatif des missions : utile seulement si le collège compte les heures hors cours du personnel (surveillances, permanences, accompagnement). À décider.

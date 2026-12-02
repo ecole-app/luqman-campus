@@ -65,6 +65,7 @@ Chaque point indique ce qui est fait aujourd'hui et ce qu'il faut décider.
 49. **Langues de l'appli.** Langue et accessibilité sont obligatoires (décision d'Ahmed). *Décider : quelles langues pour les familles (français seul, ou aussi arabe, etc.) ?*
 50. **Cantine.** Le directeur a son site `cantine.ecole-luqman.fr`. *Décider : simple lien depuis Campus, ou échange de données (élèves inscrits, absences au repas) ?*
 51. **Encouragements et valorisations.** Saisis par les professeurs et la vie scolaire, visibles des familles en phase 2. *Décider : liste des valorisations, et sont-elles reprises sur le bulletin ?*
+52. **Pix (compétences numériques).** Pour le public et le privé sous contrat, sont obligatoires : l'attestation de sensibilisation au numérique en fin de 6e, le parcours IA en 4e (mise en place 2025-2027) et la certification Pix en 3e (niveau attendu « indépendant 1 », sans effet sur le brevet). Ces textes visent le public et le privé sous contrat ; pour un collège hors contrat, l'obligation et l'accès à Pix Orga (suivi des élèves) et à Pix Certif (sessions de certification) sont à vérifier auprès de Pix. Campus enregistrera les résultats (étape 13). *Décider : le collège fait-il passer Pix ? Si oui, demander l'accès à Pix (ou trouver un centre de certification agréé pour les 3e), et désigner un référent Pix.*
 
 ## À compléter aux étapes suivantes
 - Espace familles (phase 2) : comptes élèves et parents, consentements (photos), information des familles.
