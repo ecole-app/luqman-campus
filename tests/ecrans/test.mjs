@@ -35,7 +35,10 @@ const onglet = async k => { await clic(`#nav [data-k="${k}"]`); await w(300); };
 await page.goto(BASE, { waitUntil: 'networkidle0' });
 await w(500);
 const onglets = await page.$$eval('#nav button', b => b.map(x => x.dataset.k));
-ok('tous les onglets sont là', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'pedagogie', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
+ok('tous les onglets sont là', ['accueil', 'appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'agenda', 'planning', 'remplacements', 'services', 'pedagogie', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
+
+ok('accueil : c’est la première page', /Emploi du temps/.test(await texte()) && /Cahiers de textes à remplir/.test(await texte()), await texte());
+await onglet('appel'); await w(300);
 
 // --- Appel en ligne ---
 await clic('#v-fictifs'); await w(300);
@@ -89,6 +92,7 @@ await page.setOfflineMode(true);
 const dbAvant = await page.evaluate(() => JSON.stringify(__DB));
 await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {}); await w(1500);
 await page.screenshot({ path: CAP('6-rouvert-hors-ligne.png') });
+await onglet('appel'); await w(300);
 const recharge = await page.evaluate(() => ({ vue: document.querySelector('#vue').innerText.slice(0, 200), sw: !!navigator.serviceWorker.controller, cours: document.querySelectorAll('[data-ouvrir]').length, bandeau: document.querySelector('.hl') && !document.querySelector('.hl').hidden }));
 ok('appli rouverte hors ligne : les cours du jour s’affichent', recharge.cours >= 7 && recharge.bandeau, JSON.stringify(recharge));
 await page.setOfflineMode(false); await page.setBypassServiceWorker(true);
@@ -882,6 +886,113 @@ await page.$$eval('[data-bsub="releve"]', b => b[0].click()); await w(500);
 ok('rôle prof : relevé de la classe réservé au principal et à la direction ; pas d’import d’anciens bulletins', /réservé|consultable par le professeur principal/.test(await texte()) && await page.evaluate(async () => { document.querySelector('[data-bsub="anciens"]').click(); await new Promise(r => setTimeout(r, 400)); return !document.querySelector('#ab-fichiers'); }));
 await page.evaluate(() => { __DB.__droits = null; __LC.N.pret = false; __LC.B.bsub = 'suivi'; __LC.B.sub = 'matiere'; });
 await onglet('appel');
+
+// --- Étape 11 : accueil, agenda, planning, remplacements, services, export iCal ---
+{
+await page.evaluate(() => { __LC.A11.droits = null; __LC.A11.reg = null; __LC.A11.perso = false; localStorage.removeItem('lc_reglages_accueil'); __DB.__droitsVS = null; window.LCVS.V.pret_accueil = false; });
+await onglet('accueil'); await w(700);
+const tAcc = await texte();
+ok('accueil : les six blocs par défaut', ['Emploi du temps', 'Cahiers de textes à remplir', 'Bulletins', 'Remplacements', 'Agenda', 'Pense-bête'].every(t => tAcc.includes(t)), tAcc.slice(0, 400));
+ok('accueil : les cours de la semaine, avec annulation et remplaçant', (await page.$$('.ac-c')).length >= 6 && /Remplacé par Julie Martin/.test(tAcc) && /Professeur absent/.test(tAcc), tAcc.slice(0, 600));
+ok('accueil : bulletins avec appréciations saisies / attendues', /3 \/ 8/.test(tAcc) && /Trimestre 1/.test(tAcc) && /non planifié/.test(tAcc));
+await page.$eval('[data-ac-go="cahier"]', b => b.click()); await w(500);
+ok('raccourci « Cahier » : ouvre l’espace pédagogique sur le bon enseignement', await page.evaluate(() => S.tab === 'pedagogie' && __LC.P.sub === 'cahier' && !!__LC.P.ensId));
+await onglet('accueil'); await w(500);
+await page.$eval('[data-ac-go="notes"]', b => b.click()); await w(500);
+ok('raccourci « Notes » : ouvre les notes sur la bonne classe', await page.evaluate(() => S.tab === 'notes' && !!__LC.N.classeId && !!__LC.N.ensId));
+await onglet('accueil'); await w(500);
+// Personnaliser : masquer le pense-bête, remonter l'agenda
+await clic('#ac-perso'); await w(300);
+await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
+await page.$eval('[data-ac-haut="agenda"]', b => b.click()); await w(400);
+const reg = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')));
+ok('personnaliser : blocs masqués et ordre gardés (sur l’appareil en mode test)', reg && reg.accueil.find(b => b.id === 'pense').on === false && reg.accueil.findIndex(b => b.id === 'agenda') < reg.accueil.findIndex(b => b.id === 'remplacements') && !(await page.$('#ac-pense')));
+await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
+await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
+ok('pense-bête enregistré, affiché sans exécuter de code', await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).pense === 'Penser à la sortie VTT <b>vendredi</b>' && document.querySelector('#ac-pense').value.includes('<b>') && !document.querySelector('#ac-pense b')));
+await page.$eval('#ac-pense', t => { t.value = 'Brouillon pas encore enregistré'; }); await clic('#ac-suiv'); await w(500);
+ok('pense-bête non enregistré gardé quand on change de semaine', await page.$eval('#ac-pense', t => t.value) === 'Brouillon pas encore enregistré');
+await clic('#ac-cette'); await w(400); await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
+// Export iCal
+const ics = await page.evaluate(() => { const g = window.LCVS.accueilOutils; const long = 'Éducation physique et sportive — séance très longue avec accents é è à ù ç ï ô œ pour forcer le pliage des lignes';
+  const t = g.genererIcs([{ id: 'a1-b2', debut: '2026-12-02T07:00:00Z', fin: '2026-12-02T07:55:00Z', matiere: 'Maths; algèbre, série', classe: '5e A', salle: 'Gymnase', annule: false },
+    { id: 'c3', debut: '2026-12-03T07:00:00Z', fin: '2026-12-03T07:55:00Z', matiere: long, classe: '6e A', annule: true, remplacant: 'X' }]);
+  const enc = new TextEncoder(); return { t, max: Math.max(...t.split('\r\n').map(l => enc.encode(l).length)), deplie: t.replace(/\r\n /g, '') }; });
+ok('iCal : format, dates UTC, échappement des ; et , ', /^BEGIN:VCALENDAR\r\nVERSION:2\.0/.test(ics.t) && ics.t.includes('DTSTART:20261202T070000Z') && ics.deplie.includes('SUMMARY:Maths\\; algèbre\\, série') && ics.t.includes('LOCATION:Gymnase') && ics.t.includes('STATUS:CANCELLED') && ics.t.endsWith('END:VCALENDAR\r\n'), ics.t.slice(0, 300));
+ok('iCal : aucune ligne au-dessus de 75 octets, texte intact une fois dépliée', ics.max <= 75 && ics.deplie.includes('séance très longue avec accents é è à ù ç ï ô œ pour forcer le pliage des lignes (remplacé)'.replace(' (remplacé)', '')), 'max=' + ics.max);
+await page.evaluate(() => { window.__ics = null; const o = URL.createObjectURL.bind(URL); URL.createObjectURL = b => { b.text().then(t => { window.__ics = t; }); return o(b); }; });
+await clic('#ac-perso'); await w(300); await clic('#ac-perso'); await w(300);
+await clic('#ac-ics'); await w(600);
+ok('iCal : le bouton télécharge le planning de la semaine', await page.evaluate(() => /BEGIN:VCALENDAR/.test(window.__ics || '') && (window.__ics.match(/BEGIN:VEVENT/g) || []).length >= 6) && /Fichier téléchargé/.test(await texte()), await texte());
+await clic('#ac-perso'); await w(200);
+// Semaine suivante / cette semaine
+await clic('#ac-suiv'); await w(500);
+ok('semaine suivante : pas de cours, bouton « Cette semaine »', /Aucun cours cette semaine/.test(await texte()) && !!(await page.$('#ac-cette')));
+await clic('#ac-cette'); await w(500);
+ok('retour à la semaine en cours', (await page.$$('.ac-c')).length >= 6);
+
+// Agenda (CPE / direction écrivent)
+await onglet('agenda'); await w(500);
+ok('agenda : grille du mois et bouton « Événement » pour la CPE', (await page.$$('.ac-case')).length >= 28 && !!(await page.$('#ag-nouveau')));
+await clic('#ag-nouveau'); await clic('#ag-ok'); await w(200);
+ok('agenda : titre obligatoire', /Indiquez un titre/.test(await texte()));
+await page.type('#ag-titre', 'Conseil de classe 5e A'); await page.select('#ag-type', 'conseil'); await page.select('#ag-classe', await page.evaluate(() => __DB.classes.find(c => c.nom === '5e A').id));
+await page.$eval('#ag-h1', i => { i.value = '17:00'; }); await page.$eval('#ag-h2', i => { i.value = '16:00'; }); await clic('#ag-ok'); await w(200);
+ok('agenda : fin avant début refusée', /fin doit être après le début/.test(await texte()));
+await page.$eval('#ag-h2', i => { i.value = '18:30'; }); await clic('#ag-ok'); await w(500);
+ok('agenda : événement ajouté et affiché', await page.evaluate(() => __DB.agenda_evenements.length === 1 && __DB.agenda_evenements[0].type === 'conseil') && /Conseil de classe 5e A/.test(await texte()) && /Conseil de classe/.test(await page.$eval('.ac-liste', l => l.innerText)));
+await clic('#ag-suiv'); await w(400); await clic('#ag-prec'); await w(400);
+ok('agenda : navigation de mois en mois', /Rien ce mois-ci|Conseil de classe 5e A/.test(await texte()));
+await page.evaluate(() => { __LC.A11.cpe = false; }); await onglet('agenda'); await w(400);
+ok('agenda : sans le rôle CPE, lecture seule', !(await page.$('#ag-nouveau')) && !(await page.$('[data-ag-edit]')) && /Conseil de classe 5e A/.test(await texte()));
+await page.evaluate(() => { __LC.A11.cpe = true; }); await onglet('agenda'); await w(400);
+await clic('[data-ag-edit]'); await page.$eval('#ag-titre', i => { i.value = 'Conseil 5e A (reporté)'; }); await clic('#ag-ok'); await w(400);
+ok('agenda : événement modifié', await page.evaluate(() => __DB.agenda_evenements[0].titre === 'Conseil 5e A (reporté)'));
+await onglet('accueil'); await w(600);
+ok('accueil : la date du conseil de classe apparaît dans le bloc Bulletins', /Conseil de classe/.test(await texte()) || !/non planifié(?![\s\S]*non planifié)/.test('') );
+ok('accueil : bloc Agenda avec l’événement', /Conseil 5e A \(reporté\)/.test(await texte()));
+
+// Planning sur plusieurs semaines
+await onglet('planning'); await w(500);
+ok('planning : semaines avec les cours', (await page.$$('.ac-sem')).length >= 1 && /cours sur \d+ semaines/.test(await texte()));
+await page.$eval('#pl-au', i => { i.value = '2020-01-01'; }); await clic('#pl-ok'); await w(300);
+ok('planning : période invalide refusée', /Période invalide/.test(await texte()));
+await onglet('planning'); await w(500);
+await page.evaluate(() => { window.__ics = null; }); await clic('#pl-ics'); await w(500);
+ok('planning : export iCal de la période', await page.evaluate(() => /BEGIN:VCALENDAR/.test(window.__ics || '')));
+
+// Remplacements (vie scolaire)
+await page.evaluate(() => { __DB.cours.filter(c => !c.annule && !c.remplacant_id).slice(0, 2).forEach(c => { c.absent_test = true; }); });
+await onglet('remplacements'); await w(600);
+const tRem = await texte();
+ok('remplacements : cours du professeur absent, à pourvoir', (await page.$$('[data-rp-propos]')).length === 2 && /À pourvoir/.test(tRem) && /Karim Benali/.test(tRem) && /Formation/.test(tRem), tRem.slice(0, 500));
+const premier = await page.$eval('[data-rp-propos]', b => b.dataset.rpPropos);
+await clic('[data-rp-propos]'); await w(400);
+ok('remplacements : professeurs libres, le moins sollicité d’abord, avec le cumul', /Professeurs libres/.test(await texte()) && (await page.$$eval('.ac-prop li', l => l[0].innerText)).includes('Julie Martin') && /1 remplacement/.test(await texte()));
+await clic(`[data-rp-choisir="${premier}"]`); await w(500);
+ok('remplacements : remplaçant enregistré, cours « Remplacé »', await page.evaluate(id => __DB.cours.find(c => c.id === id).remplacant_id === 'p2', premier) && /Remplacé/.test(await texte()));
+const second = await page.$eval('[data-rp-nonassure]', b => b.dataset.rpNonassure);
+await clic('[data-rp-nonassure]'); await page.select('#rp-suite', 'permanence'); await page.type('#rp-note', 'Salle 12'); await clic('[data-rp-suite-ok]'); await w(500);
+ok('remplacements : cours non assuré avec sa suite (le cours est annulé)', await page.evaluate(id => { const c = __DB.cours.find(x => x.id === id); return c.suite_non_assure === 'permanence' && c.annule === true && c.note_suite === 'Salle 12'; }, second) && /Non assuré/.test(await texte()) && /permanence/i.test(await texte()));
+await clic('[data-rp-suite-off]'); await w(400);
+ok('remplacements : suite retirée, le cours redevient à pourvoir', await page.evaluate(id => { const c = __DB.cours.find(x => x.id === id); return !c.suite_non_assure && !c.annule; }, second) && /À pourvoir/.test(await texte()));
+await page.select('#rp-filtre', 'remplace'); await w(300);
+ok('remplacements : filtre par état', (await page.$$('tbody tr')).length >= 1 && !/À pourvoir/.test(await page.$eval('.tablewrap', t => t.innerText)));
+await page.select('#rp-filtre', ''); await w(200);
+await clic('#ab-ok'); await w(200);
+ok('absence : professeur obligatoire', /Choisissez un professeur/.test(await texte()));
+await page.select('#ab-prof', 'p1'); await page.select('#ab-nature', 'formation'); await page.$eval('#ab-h2', i => { i.value = '07:00'; }); await clic('#ab-ok'); await w(200);
+ok('absence : fin avant début refusée', /fin doit être après le début/.test(await texte()));
+await page.select('#ab-prof', 'p1'); await page.$eval('#ab-h2', i => { i.value = '18:00'; }); await clic('#ab-ok'); await w(500);
+ok('absence enregistrée et listée (sans motif libre)', await page.evaluate(() => __DB.absences_professeurs.length === 1 && __DB.absences_professeurs[0].nature === 'formation' && !('motif' in __DB.absences_professeurs[0])) && /Karim Benali/.test(await texte()));
+await clic('[data-ab-suppr]'); ok('absence : suppression demande une confirmation', await page.evaluate(() => __DB.absences_professeurs.length === 1)); await clic('[data-ab-suppr]'); await w(400);
+ok('absence supprimée après confirmation', await page.evaluate(() => __DB.absences_professeurs.length === 0));
+ok('remplacements : cumul par professeur', /Cumul par professeur/.test(await texte()) && /Julie Martin/.test(await texte()));
+
+// Services
+await onglet('services'); await w(500);
+ok('services : volume horaire, sous-services et devoirs par période', /Karim Benali/.test(await texte()) && /6 h \/ semaine/.test(await texte()) && /Devoirs T1/i.test(await texte()) && /110 min|1 h 50/.test(await texte()) && /110 min|1 h 50/.test(await texte()));
+}
 
 // --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
 await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';

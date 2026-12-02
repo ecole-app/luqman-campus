@@ -114,5 +114,12 @@ revoke execute on function public.regler_calcul_enseignement(uuid, numeric, nume
   public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid), public.arrondir_moyenne(numeric), public.calcul_ens_fige(uuid, uuid), public.periode_figee(uuid, uuid), public.engagement_fige(uuid, uuid, date), public.cle_reference(uuid) from anon;
 revoke all on public.sous_matieres, public.appreciations_releve, public.parcours_eleves, public.engagements_eleves, public.anciens_bulletins from anon;
 
+-- ---- Étape 11 ----
+create or replace function public.est_moi(p_id uuid) returns boolean
+language sql stable set search_path = public as $$ select p_id is not null and p_id = auth.uid() $$;
+revoke execute on function public.est_moi(uuid), public.mon_planning(date, date), public.accueil_donnees(), public.remplacements_a_traiter(date, date),
+  public.profs_disponibles(uuid), public.declarer_suite_cours(uuid, text, text), public.services_professeurs(uuid) from anon;
+revoke all on public.agenda_evenements, public.absences_professeurs, public.reglages_utilisateur from anon;
+
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;
