@@ -807,9 +807,85 @@ await onglet('tdb'); await w(300);
 ok('tableau de bord : punitions par type et élèves qui cumulent', /Punitions et sanctions par type[\s\S]*Exclusion ponctuelle de cours/.test(await texte()) && /Élèves qui cumulent/.test(await texte()));
 await page.evaluate(() => { __DB.parametres.find(p => p.cle === 'absences_demi_journee_mode').valeur = 'un_cours'; __DB.parametres.find(p => p.cle === 'rubriques_compteur_depuis').valeur = null; });
 
+// --- Étape 10 : calcul de la moyenne, sous-matières, relevé de notes, parcours, engagements, anciens bulletins, copier la liste ---
+await page.evaluate(() => { __DB.__droits = null; __LC.N.pret = false; __LC.N.vue = 'evals'; __LC.N.evalId = null; });
+await onglet('notes'); await w(500);
+ok('notes : panneau « Calcul de la moyenne de cette matière »', !!(await page.$('#n-calcul')) && /Calcul de la moyenne de cette matière/.test(await texte()));
+await page.$eval('#n-calcul', d => { d.open = true; });
+await page.type('#sm-nouv', 'Grammaire'); await page.$eval('#sm-nouv-coef', i => { i.value = '2'; }); await clic('#sm-ajout'); await w(400);
+await page.$eval('#n-calcul', d => { d.open = true; }); await page.type('#sm-nouv', 'Rédaction'); await clic('#sm-ajout'); await w(400);
+ok('sous-matières ajoutées (avec coefficient)', await page.evaluate(() => __DB.sous_matieres.length === 2 && __DB.sous_matieres.find(x => x.libelle === 'Grammaire').coefficient === 2 && __DB.sous_matieres.every(x => x.enseignement_id === __LC.N.ensId)));
+await page.type('#sm-nouv', 'grammaire'); await clic('#sm-ajout'); await w(300);
+ok('sous-matière en double refusée', /existe déjà/.test(await texte()) && (await page.evaluate(() => __DB.sous_matieres.length)) === 2);
+await page.$eval('#cm-haut', i => { i.value = '0'; }); await clic('#cm-ok'); await w(300);
+ok('pondération invalide refusée', /entre 0 \(exclu\) et 5/.test(await texte()));
+await page.$eval('#cm-haut', i => { i.value = '1'; }); await page.$eval('#cm-bas', i => { i.value = '0'; }); await clic('#cm-ok'); await w(400);
+ok('pondération de la plus mauvaise note enregistrée', /Pondération enregistrée/.test(await texte()) && (await page.evaluate(() => __DB.enseignements.find(e => e.id === __LC.N.ensId).coef_pire)) === 0);
+const smG = await page.evaluate(() => __DB.sous_matieres.find(x => x.libelle === 'Grammaire').id);
+await clic('#e-nouvelle'); await page.type('#e-titre', 'Dictée bonus'); await page.$eval('#e-date', i => { i.value = '2026-10-14'; });
+await page.select('#e-mode', 'facultatif'); await page.select('#e-sm', smG); await clic('#e-creer'); await w(500);
+ok('évaluation facultative dans une sous-matière', await page.evaluate(id => { const e = __DB.evaluations.find(x => x.titre === 'Dictée bonus'); return !!e && e.mode === 'facultatif' && e.sous_matiere_id === id; }, smG));
+await page.select('#m-mode', 'bonus'); await clic('#m-ok'); await w(400);
+ok('façon de compter modifiée (bonus)', (await page.evaluate(() => __DB.evaluations.find(x => x.titre === 'Dictée bonus').mode)) === 'bonus');
+await clic('#s-retour'); await w(300);
+ok('liste : étiquettes « bonus » et sous-matière', /Dictée bonus\s*bonus\s*Grammaire/.test(await texte()), (await texte()).slice(0, 400));
+await page.$$eval('[data-vue="reglages"]', b => b[0].click()); await w(400);
+await page.select('#r-pas', '0.5'); await page.select('#r-arr', 'superieur'); await page.select('#r-ref', 'classe'); await clic('#r-enreg'); await w(400);
+ok('réglages : arrondi et moyenne de référence enregistrés', await page.evaluate(() => { const p = k => __DB.parametres.find(x => x.cle === k).valeur; return p('moyenne_arrondi_pas') === 0.5 && p('moyenne_arrondi_mode') === 'superieur' && p('moyenne_reference') === 'classe'; }));
+await page.select('#r-pas', '0.01'); await page.select('#r-arr', 'proche'); await page.select('#r-ref', 'groupe'); await clic('#r-enreg'); await w(300);
+await page.$$eval('[data-vue="evals"]', b => b[0].click()); await w(300);
+// Appréciations du relevé
+await onglet('appreciations'); await w(500);
+await page.$$eval('[data-asub="releve"]', b => b[0].click()); await w(600);
+ok('appréciations du relevé : une zone par élève', (await page.$$('[data-rel]')).length === 8, String((await page.$$('[data-rel]')).length));
+const eRel = await page.$eval('[data-rel]', t => t.dataset.rel);
+const ecrireRel = async t => { await page.$eval('[data-rel]', (ta, t) => { ta.value = t; ta.dispatchEvent(new Event('change')); }, t); await w(400); };
+await ecrireRel('Bons résultats au relevé.'); await ecrireRel('Très bons résultats au relevé.');
+ok('appréciation du relevé enregistrée puis corrigée (une seule ligne)', await page.evaluate(id => __DB.appreciations_releve.filter(x => x.eleve_id === id).length === 1 && __DB.appreciations_releve[0].texte === 'Très bons résultats au relevé.', eRel));
+const relEns = await page.evaluate(() => __LC.B.ensId);
+// Bulletins : relevé de notes, parcours et engagements, anciens bulletins
+await onglet('bulletins'); await w(500);
+await page.$$eval('[data-bsub="releve"]', b => b[0].click()); await w(700);
+ok('relevé de notes : aperçu avec les notes et l’appréciation du relevé', await page.evaluate(() => { const t = (document.querySelector('#rl-rendu .bulletin') || {}).innerText || ''; return /Relevé de notes/.test(t) && /Très bons résultats au relevé\./.test(t) && /Grammaire/.test(t) && /Moyenne générale/.test(t); }), (await texte()).slice(0, 500));
+await page.evaluate(() => { window.__impressions = 0; window.print = () => { window.__impressions++; window.__pages = document.querySelectorAll('#lc-impression .bulletin').length; }; });
+await clic('#rl-impc'); await w(300);
+ok('relevé de notes : impression de toute la classe (8 pages)', await page.evaluate(() => window.__impressions === 1 && window.__pages === 8));
+await page.$$eval('[data-bsub="parcours"]', b => b[0].click()); await w(600);
+await page.$eval('#p-tous', c => c.click()); await page.select('#p-type', 'eac'); await page.type('#p-intitule', 'Visite du musée'); await clic('#p-ajout'); await w(500);
+ok('parcours ajouté pour toute la classe', (await page.evaluate(() => __DB.parcours_eleves.filter(x => x.intitule === 'Visite du musée' && x.parcours === 'eac').length)) === 8 && /Parcours ajouté pour 8 élève/.test(await texte()));
+await clic('#p-ajout'); ok('parcours sans intitulé refusé', /Indique l’action/.test(await texte()));
+const e1 = await page.$eval('#g-eleve option:nth-child(2)', o => o.value);
+await page.select('#g-eleve', e1); await page.select('#g-type', 'Délégué de classe'); await clic('#g-ajout'); await w(400);
+await page.select('#g-eleve', e1); await page.select('#g-type', 'Délégué de classe'); await clic('#g-ajout'); await w(400);
+ok('engagement ajouté ; en double refusé', (await page.evaluate(() => __DB.engagements_eleves.length)) === 1 && /déjà noté/.test(await texte()));
+const copie = await page.evaluate(async () => { const b = document.querySelector('.lc-copier'); if (!b) return null; b.click(); await new Promise(r => setTimeout(r, 300)); return window.__LC.dernierCopie || ''; });
+ok('« Copier la liste » : tableau copié en texte tabulé, formules neutralisées', !!copie && /Élève\tParcours/i.test(copie) && /Visite du musée/.test(copie)
+  && (await page.evaluate(() => window.LCVS.releveOutils.neutre('=1+1') === "'=1+1" && window.LCVS.releveOutils.neutre('-2') === '-2' && window.LCVS.releveOutils.neutre('@x') === "'@x")), String(copie).slice(0, 120));
+await page.$$eval('[data-bsub="apercu"]', b => b[0].click()); await w(700);
+await page.$eval('#b-eleve', (s, id) => { s.value = id; s.dispatchEvent(new Event('change')); }, e1); await w(300);
+ok('bulletin : sous-matières, parcours et engagements', await page.evaluate(() => { const t = document.querySelector('#b-rendu').innerText; return /↳ Grammaire/.test(t) && /Parcours d’éducation artistique et culturelle\s*:\s*Visite du musée/.test(t) && /Délégué de classe/.test(t); }),
+  (await page.$eval('#b-rendu', r => r.innerText)).slice(0, 600));
+await page.$$eval('[data-bsub="anciens"]', b => b[0].click()); await w(500);
+const nomE1 = await page.evaluate(id => { const e = __DB.eleves.find(x => x.id === id); return e.nom + ' ' + e.prenom; }, e1);
+const fs = await import('node:fs'); const dossier = '/tmp/lc-ab'; fs.mkdirSync(dossier, { recursive: true });
+fs.writeFileSync(`${dossier}/${nomE1} T3.pdf`, '%PDF-1.4\n% bulletin fictif\n'); fs.writeFileSync(`${dossier}/autre.pdf`, 'pas un pdf');
+await page.$eval('#ab-lib', i => { i.value = 'Trimestre 3'; i.dispatchEvent(new Event('change')); });
+await (await page.$('#ab-fichiers')).uploadFile(`${dossier}/${nomE1} T3.pdf`, `${dossier}/autre.pdf`); await w(800);
+ok('anciens bulletins : élève reconnu d’après le nom du fichier ; fichier non PDF signalé', await page.evaluate(id => { const f = window.__LC.R10.fichiers; return f.length === 2 && f.some(x => x.eleve === id && !x.erreur) && f.some(x => x.erreur === 'Pas un PDF'); }, e1));
+await clic('#ab-importer'); await w(600);
+ok('anciens bulletins : import rangé par élève', await page.evaluate(id => __DB.anciens_bulletins.length === 1 && __DB.anciens_bulletins[0].eleve_id === id && __DB.anciens_bulletins[0].libelle === 'Trimestre 3' && /2025-2026/.test(__DB.anciens_bulletins[0].annee), e1) && /1 bulletin\(s\) importé/.test(await texte()), await texte());
+ok('anciens bulletins : liste avec le bulletin de l’élève', /Trimestre 3/.test(await texte()) && !!(await page.$('[data-ab-voir]')));
+ok('dictée vocale : ponctuation dictée', await page.evaluate(() => __LC.dictee.ponctuer('bon travail virgule continue point final') === 'Bon travail, continue.'));
+await page.evaluate(() => { __DB.__droits = { admin: false, classes_pp: [], enseignements: [] }; __LC.N.pret = false; });
+await onglet('appel'); await onglet('bulletins'); await w(500);
+await page.$$eval('[data-bsub="releve"]', b => b[0].click()); await w(500);
+ok('rôle prof : relevé de la classe réservé au principal et à la direction ; pas d’import d’anciens bulletins', /réservé|consultable par le professeur principal/.test(await texte()) && await page.evaluate(async () => { document.querySelector('[data-bsub="anciens"]').click(); await new Promise(r => setTimeout(r, 400)); return !document.querySelector('#ab-fichiers'); }));
+await page.evaluate(() => { __DB.__droits = null; __LC.N.pret = false; __LC.B.bsub = 'suivi'; __LC.B.sub = 'matiere'; });
+await onglet('appel');
+
 // --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
 await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';
-  const CH = ['nom', 'prenom', 'titre', 'texte', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison', 'objet'];
+  const CH = ['nom', 'prenom', 'titre', 'texte', 'intitule', 'detail', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison', 'objet'];
   Object.values(__DB).forEach(t => Array.isArray(t) && t.forEach(r => { if (r && typeof r === 'object') CH.forEach(k => { if (typeof r[k] === 'string') r[k] += P; }); }));
   __DB.fiches.forEach(f => (f.documents = [{ titre: 'Doc' + P, url: 'javascript:window.__xss++' }]));
   __LC.N.pret = false; });

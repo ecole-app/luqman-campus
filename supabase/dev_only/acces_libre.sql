@@ -126,5 +126,11 @@ grant execute on function public.exclure_de_cours(uuid, uuid, text), public.accu
   public.recap_punitions(date, date), public.cumul_punitions(date, date), public.mes_droits_vie_scolaire(), public.voit_suivi_eleve(uuid),
   public.eleves_a_surveiller() to anon;
 
+-- ---- Étape 10 : calcul des moyennes, sous-matières, relevé de notes, parcours, engagements, anciens bulletins ----
+grant select, insert, update, delete on public.sous_matieres, public.appreciations_releve, public.parcours_eleves, public.engagements_eleves to anon;
+grant select, insert, delete on public.anciens_bulletins to anon;
+grant execute on function public.regler_calcul_enseignement(uuid, numeric, numeric), public.donnees_releve(uuid, uuid),
+  public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid), public.arrondir_moyenne(numeric), public.calcul_ens_fige(uuid, uuid), public.periode_figee(uuid, uuid), public.engagement_fige(uuid, uuid, date), public.cle_reference(uuid) to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

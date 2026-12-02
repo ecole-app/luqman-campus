@@ -44,6 +44,7 @@ await db.exec(readFileSync(new URL('../migrations/0022_connexion_securisee.sql',
 await db.exec(readFileSync(new URL('../migrations/0023_vie_scolaire_reprise_pronote.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0024_role_cpe.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0025_cpe_droits.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0026_notes_bulletins.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -1315,6 +1316,16 @@ await test('accès libre : rubriques, exclusion, récapitulatifs et carnet utili
   await db.exec(`update rubriques_appel set seuil = 3 where libelle='Oubli de matériel'; delete from saisies_rubriques; delete from carnet_messages; delete from suivis_absenteisme; delete from punitions where exclusion_cours`);
   return a.ok && a.res.rows[0].r === true && b.ok && b.res.rows.length === 1 && x.ok && y.ok && d.ok && e.ok && f.ok && g.ok && h.ok && i.ok && j.ok && j.res.rows[0].d.admin === true && k.ok && k.res.rows.length === 1
     || JSON.stringify([a, b, x, y, d, e, f, g, h, i, j, k].map(r => r && (r.ok || r.err))); });
+await test('accès libre : sous-matières, relevé, parcours, engagements et anciens bulletins utilisables sans connexion (étape 10)', async () => {
+  const a = await as('anon', `insert into sous_matieres(enseignement_id, libelle) values ('${ensMath}', 'Libre') returning id`);
+  const b = await as('anon', `select regler_calcul_enseignement('${ensMath}', 1, 1)`); const c = await as('anon', `select donnees_releve('${cl5}', '${T1}') d`);
+  const d = await as('anon', `insert into appreciations_releve(eleve_id, enseignement_id, periode_id, texte) values ('${adam}', '${ensMath}', '${T1}', 'Test libre') returning id`);
+  const e = await as('anon', `insert into parcours_eleves(eleve_id, periode_id, parcours, intitule) values ('${adam}', '${T1}', 'sante', 'Libre') returning id`);
+  const f = await as('anon', `insert into engagements_eleves(eleve_id, type) values ('${adam}', 'Libre') returning id`);
+  const g = await as('anon', `insert into anciens_bulletins(eleve_id, annee, libelle, nom, taille, contenu) values ('${adam}', '2025-2026', 'T1', 'a.pdf', 10, '${Buffer.from('%PDF-1.4 test').toString('base64')}') returning id`);
+  const h = await as('anon', 'select id from anciens_bulletins');
+  await db.exec(`delete from sous_matieres where libelle = 'Libre'; delete from appreciations_releve; delete from parcours_eleves; delete from engagements_eleves; delete from anciens_bulletins`);
+  return [a, b, c, d, e, f, g, h].every(r => r.ok) && h.res.rows.length === 1 || JSON.stringify([a, b, c, d, e, f, g, h].map(r => r.ok || r.err)); });
 await test('accès libre : est_cpe vrai sans connexion (mode test)', async () => { const r = await as('anon', 'select est_cpe() r'); return r.ok && r.res.rows[0].r === true; });
 await db.exec(lire('retirer_acces_libre.sql'));
 await test('après le retrait : plus de rubriques, de récapitulatifs, d’exclusion ni de carnet sans connexion', async () => {
@@ -1323,6 +1334,10 @@ await test('après le retrait : plus de rubriques, de récapitulatifs, d’exclu
   const f = await as('anon', 'select * from suivis_absenteisme');
   return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && !c.ok && !d.ok && !e.ok && (!f.ok || f.res.rows.length === 0); });
 await test('après le retrait : est_cpe fermé sans connexion, et le rôle CPE fonctionne de nouveau', async () => { const r = await as('anon', 'select est_cpe() r'); const c = await as('cpe', 'select est_cpe() r, est_personnel() p'); return !r.ok && c.ok && c.res.rows[0].r === true && c.res.rows[0].p === true; });
+await test('après le retrait : plus de sous-matières, relevé, parcours, engagements ni anciens bulletins sans connexion', async () => {
+  const r = await Promise.all(['sous_matieres', 'appreciations_releve', 'parcours_eleves', 'engagements_eleves', 'anciens_bulletins'].map(t => as('anon', `select * from ${t}`)));
+  const c = await as('anon', `select donnees_releve('${cl5}', '${T1}') d`); const d = await as('anon', `select regler_calcul_enseignement('${ensMath}', 1, 1)`);
+  return r.every(x => !x.ok || x.res.rows.length === 0) && !c.ok && !d.ok; });
 await test('après le retrait : réglages fermés sans connexion', async () => { const r = await as('anon', 'select * from parametres'); return !r.ok || r.res.rows.length === 0; });
 await test('après le retrait : plus de suivi, de fichiers ni de devoirs sans connexion', async () => {
   const a = await as('anon', `select * from suivi_cahier`); const b = await as('anon', `select * from fiches_fichiers`); const c = await as('anon', `select devoirs_semaine(current_date, current_date + 3)`);
@@ -1660,6 +1675,189 @@ await test('étape 9 : nouvelles fonctions fermées aux visiteurs ; fonctions in
     and has_function_privilege('anon', p.oid, 'execute')`);
   const s = await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('rubriques_depart','demi_journees_absence') and has_function_privilege('authenticated', p.oid, 'execute')`);
   return r.rows.length === 0 && s.rows.length === 0 ? true : r.rows.concat(s.rows).map(x => x.proname).join(','); });
+
+// ---------- Étape 10 : calcul de la moyenne, sous-matières, relevé de notes, parcours, engagements, anciens bulletins ----------
+await db.exec(`update periodes set verrouillee = false;
+  insert into matieres(code, nom) values ('FR10', 'Français 10'), ('HG10', 'Histoire 10'), ('SV10', 'SVT 10');
+  insert into classes(annee_id, niveau, nom, prof_principal_id) select id, '4e', '4e B', '${U.prof2}' from annees_scolaires where active;
+  insert into enseignements(classe_id, matiere_id, professeur_id, coefficient) select c.id, m.id, '${U.prof2}', 4 from classes c, matieres m where c.nom = '4e B' and m.code = 'FR10';
+  insert into enseignements(classe_id, matiere_id, professeur_id, coefficient) select c.id, m.id, '${U.prof}', 1 from classes c, matieres m where c.nom = '4e B' and m.code = 'HG10';
+  insert into enseignements(classe_id, matiere_id, professeur_id, coefficient) select c.id, m.id, '${U.prof}', 1 from classes c, matieres m where c.nom = '4e B' and m.code = 'SV10';
+  insert into enseignements(classe_id, matiere_id, professeur_id, coefficient) select c.id, m.id, '${U.prof2}', 1 from classes c, matieres m where c.nom = '4e B' and m.code = 'SV10';
+  insert into eleves(nom, prenom, date_naissance, classe_id) select x.n, x.p, '2012-05-05', c.id from classes c, (values ('Alpha', 'Ali'), ('Beta', 'Bea'), ('Gamma', 'Gil')) x(n, p) where c.nom = '4e B';`);
+const cl4 = (await un(`select id from classes where nom = '4e B'`)).id;
+const ens10 = async (code, prof) => (await un(`select e.id from enseignements e join matieres m on m.id = e.matiere_id where e.classe_id = '${cl4}' and m.code = '${code}' and e.professeur_id = '${U[prof]}'`)).id;
+const FR = await ens10('FR10', 'prof2'), HG = await ens10('HG10', 'prof'), SVA = await ens10('SV10', 'prof'), SVB = await ens10('SV10', 'prof2');
+const el10 = async p => (await un(`select id from eleves where prenom = '${p}' and classe_id = '${cl4}'`)).id;
+const ali = await el10('Ali'), bea = await el10('Bea'), gil = await el10('Gil');
+const ev10 = async (u, ens, titre, extra = {}) => { const cols = ['enseignement_id', 'titre', 'date_eval', ...Object.keys(extra)], vals = [ens, titre, '2026-10-15', ...Object.values(extra)];
+  const r = await as(u, `insert into evaluations(${cols.join(',')}) values (${vals.map(v => `'${v}'`).join(',')}) returning id`); if (!r.ok) throw new Error(r.err); return r.res.rows[0].id; };
+const notes10 = async (u, ev, m) => { const r = await saisir(u, ev, Object.entries(m).map(([e, v]) => v === 'abs' ? { eleve_id: e, statut: 'absent' } : { eleve_id: e, valeur: String(v) })); if (!r.ok) throw new Error(r.err); };
+const mm10 = async (u = 'dir', classe = cl4, per = T1) => { const r = await as(u, `select * from moyennes_matieres('${classe}', '${per}')`); return r.ok ? r.res.rows : r.err; };
+const moy10 = (rows, ens, el) => { const x = rows.find(r => r.enseignement_id === ens && r.eleve_id === el); return x ? Number(x.moyenne) : null; };
+
+const E = {};
+E[1] = await ev10('prof2', FR, 'F1'); E[2] = await ev10('prof2', FR, 'F2'); E[3] = await ev10('prof2', FR, 'F3', { mode: 'facultatif' }); E[4] = await ev10('prof2', FR, 'F4', { mode: 'facultatif' });
+E[5] = await ev10('prof2', FR, 'F5', { mode: 'bonus' }); E[6] = await ev10('prof2', FR, 'F6', { mode: 'malus' });
+await notes10('prof2', E[1], { [ali]: 10, [bea]: 12, [gil]: 'abs' }); await notes10('prof2', E[2], { [ali]: 14, [bea]: 12, [gil]: 'abs' });
+await notes10('prof2', E[3], { [ali]: 16, [bea]: 8, [gil]: 9 }); await notes10('prof2', E[4], { [ali]: 11, [bea]: 'abs', [gil]: 13 });
+await notes10('prof2', E[5], { [ali]: 'abs', [bea]: 16 }); await notes10('prof2', E[6], { [ali]: 'abs', [bea]: 6 });
+await test('calcul : devoir facultatif compté seulement s’il monte la moyenne ; bonus et malus ; facultatif seul = meilleure note', async () => {
+  const m = await mm10(); if (typeof m === 'string') return m;
+  return moy10(m, FR, ali) === 13.33 && moy10(m, FR, bea) === 13 && moy10(m, FR, gil) === 13 || JSON.stringify([moy10(m, FR, ali), moy10(m, FR, bea), moy10(m, FR, gil)]); });
+await test('calcul : un mode inconnu est refusé ; un « non rendu » sur un devoir facultatif ne compte pas 0', async () => {
+  const a = await as('prof2', `insert into evaluations(enseignement_id, titre, date_eval, mode) values ('${FR}', 'X', '2026-10-15', 'triple')`);
+  await saisir('prof2', E[4], [{ eleve_id: bea, statut: 'non_rendu' }]); const m = await mm10(); await saisir('prof2', E[4], [{ eleve_id: bea, statut: 'absent' }]);
+  return !a.ok && moy10(m, FR, bea) === 13; });
+await test('arrondi réglable : point, demi-point, quart, toujours vers le haut ; réglage illisible = centième', async () => {
+  const fixe = async (pas, mode) => { await db.exec(`update parametres set valeur = '${pas}' where cle = 'moyenne_arrondi_pas'; update parametres set valeur = '"${mode}"' where cle = 'moyenne_arrondi_mode'`); return moy10(await mm10(), FR, ali); };
+  const r = [await fixe('1', 'proche'), await fixe('1', 'superieur'), await fixe('0.5', 'proche'), await fixe('0.25', 'proche'), await fixe('0.1', 'superieur'), await fixe('"abc"', 'proche'), await fixe('0.01', 'proche')];
+  return JSON.stringify(r) === JSON.stringify([13, 14, 13.5, 13.25, 13.4, 13.33, 13.33]) || JSON.stringify(r); });
+
+const H = [await ev10('prof', HG, 'H1'), await ev10('prof', HG, 'H2'), await ev10('prof', HG, 'H3')];
+await notes10('prof', H[0], { [ali]: 8, [bea]: 8 }); await notes10('prof', H[1], { [ali]: 12, [bea]: 'abs' }); await notes10('prof', H[2], { [ali]: 16, [bea]: 'abs' });
+await test('meilleure et plus mauvaise note : pondération réglée par le professeur de la matière ; une seule note : rien ne change', async () => {
+  const avant = moy10(await mm10(), HG, ali);
+  const a = await as('prof2', `select regler_calcul_enseignement('${HG}', 2, 0)`); const b = await as('eleve', `select regler_calcul_enseignement('${HG}', 2, 0)`);
+  const c = await as('prof', `select regler_calcul_enseignement('${HG}', 0, 1)`); const d = await as('prof', `select regler_calcul_enseignement('${HG}', 2, 0)`);
+  const m = await mm10();
+  return avant === 12 && !a.ok && !b.ok && !c.ok && d.ok && moy10(m, HG, ali) === 14.67 && moy10(m, HG, bea) === 8 || JSON.stringify([avant, a.ok, b.ok, c.ok, d.err, moy10(m, HG, ali), moy10(m, HG, bea)]); });
+
+await test('sous-matières : créées par le professeur de la matière seulement ; une évaluation ne prend pas la sous-matière d’une autre matière', async () => {
+  const a = await as('prof', `insert into sous_matieres(enseignement_id, libelle, coefficient, ordre) values ('${SVA}', ' Cours ', 2, 1) returning id, libelle`);
+  const b = await as('prof', `insert into sous_matieres(enseignement_id, libelle, coefficient, ordre) values ('${SVA}', 'TP', 1, 2) returning id`);
+  const c = await as('prof2', `insert into sous_matieres(enseignement_id, libelle) values ('${SVA}', 'Intrus')`);
+  const d = await as('prof2', `insert into evaluations(enseignement_id, titre, date_eval, sous_matiere_id) values ('${SVB}', 'Vol', '2026-10-15', '${b.res?.rows?.[0]?.id}')`);
+  return a.ok && a.res.rows[0].libelle === 'Cours' && b.ok && !c.ok && !d.ok; });
+const SM = Object.fromEntries((await db.query(`select libelle, id from sous_matieres where enseignement_id = '${SVA}'`)).rows.map(x => [x.libelle, x.id]));
+const S1 = await ev10('prof', SVA, 'S1', { sous_matiere_id: SM.Cours }), S2 = await ev10('prof', SVA, 'S2', { sous_matiere_id: SM.TP }), S3 = await ev10('prof', SVA, 'S3');
+await notes10('prof', S1, { [ali]: 10, [bea]: 14 }); await notes10('prof', S2, { [ali]: 16 }); await notes10('prof', S3, { [ali]: 13 });
+const SB = await ev10('prof2', SVB, 'SB1'); await notes10('prof2', SB, { [gil]: 18 });
+await test('sous-matières : moyenne de la matière = sous-matières pondérées (sans sous-matière = coefficient 1)', async () => {
+  const m = await mm10(); return moy10(m, SVA, ali) === 12.25 && moy10(m, SVA, bea) === 14 || JSON.stringify([moy10(m, SVA, ali), moy10(m, SVA, bea)]); });
+await test('moyenne de référence : élèves de l’enseignement (groupe) ou toute la classe dans la matière', async () => {
+  const g = (await mm10()).find(r => r.enseignement_id === SVA);
+  await db.exec(`update parametres set valeur = '"classe"' where cle = 'moyenne_reference'`); const c = (await mm10()).find(r => r.enseignement_id === SVA);
+  const bu = await as('prof2', `select donnees_bulletins('${cl4}', '${T1}') d`); const enA = bu.res?.rows?.[0]?.d?.enseignements?.find(x => x.id === SVA);
+  await db.exec(`update parametres set valeur = '"groupe"' where cle = 'moyenne_reference'`);
+  return Number(g.moyenne_classe) === 13.13 && Number(c.moyenne_classe) === 14.75 && Number(c.maximum) === 18 && Number(enA?.moyenne_classe) === 14.75 || JSON.stringify([g.moyenne_classe, c.moyenne_classe, enA?.moyenne_classe]); });
+await test('moyenne générale : à partir des moyennes de matières affichées, arrondie selon le réglage', async () => {
+  const m = await mm10(); const g = (await as('dir', `select * from moyennes_generales('${cl4}', '${T1}')`)).res.rows.find(r => r.eleve_id === ali);
+  const att = Math.round(((moy10(m, FR, ali) * 4 + moy10(m, HG, ali) + moy10(m, SVA, ali)) / 6) * 100) / 100;
+  return Number(g.moyenne) === att || JSON.stringify([g.moyenne, att]); });
+await test('bulletin : sous-matières de la matière et moyennes de l’élève par sous-matière', async () => {
+  const r = await as('prof2', `select donnees_bulletins('${cl4}', '${T1}') d`); if (!r.ok) return r.err; const d = r.res.rows[0].d;
+  const en = d.enseignements.find(x => x.id === SVA), a = d.eleves.find(x => x.id === ali);
+  return en.sous_matieres.length === 2 && en.sous_matieres[0].libelle === 'Cours' && Number(a.resultats[SVA].sous[SM.Cours]) === 10 && Number(a.resultats[SVA].sous[SM.TP]) === 16
+    && Number(a.resultats[SVA].moyenne) === 12.25 && a.resultats[SVA].nb === 3 && Array.isArray(a.parcours) && Array.isArray(a.engagements) && d.afficher_parcours === true || JSON.stringify(a.resultats[SVA]); });
+await test('calcul figé : période verrouillée → le professeur ne change plus coefficients ni sous-matières, la direction oui', async () => {
+  await db.exec(`update periodes set verrouillee = true where id = '${T1}'`);
+  const a = await as('prof', `update sous_matieres set coefficient = 3 where id = '${SM.Cours}' returning id`); const b = await as('prof', `select regler_calcul_enseignement('${HG}', 1, 1)`);
+  const c = await as('prof', `update sous_matieres set libelle = 'Cours magistral' where id = '${SM.Cours}' returning id`);
+  const d = await as('dir', `update sous_matieres set coefficient = 2 where id = '${SM.Cours}' returning id`);
+  await db.exec(`update periodes set verrouillee = false where id = '${T1}'`);
+  return !a.ok && !b.ok && c.ok && c.res.rows.length === 1 && d.ok && d.res.rows.length === 1 || JSON.stringify([a.ok, b.ok, c.err, d.err]); });
+
+await test('relevé : appréciation par le professeur de la matière, pas par un collègue, élève de la classe seulement, longueur limitée', async () => {
+  const a = await as('prof', `insert into appreciations_releve(eleve_id, enseignement_id, periode_id, texte) values ('${ali}', '${HG}', '${T1}', ' Bon trimestre ') returning texte, auteur_id`);
+  const b = await as('prof2', `insert into appreciations_releve(eleve_id, enseignement_id, periode_id, texte) values ('${bea}', '${HG}', '${T1}', 'Intrus')`);
+  const c = await as('prof', `insert into appreciations_releve(eleve_id, enseignement_id, periode_id, texte) values ('${sarah}', '${HG}', '${T1}', 'Autre classe')`);
+  const d = await as('prof', `insert into appreciations_releve(eleve_id, enseignement_id, periode_id, texte) values ('${bea}', '${HG}', '${T1}', '${'x'.repeat(301)}')`);
+  return a.ok && a.res.rows[0].texte === 'Bon trimestre' && a.res.rows[0].auteur_id === U.prof && !b.ok && !c.ok && !d.ok; });
+await test('relevé : période verrouillée → le professeur ne modifie plus, la direction oui', async () => {
+  await db.exec(`update periodes set verrouillee = true where id = '${T1}'`);
+  const a = await as('prof', `update appreciations_releve set texte = 'Change' where eleve_id = '${ali}' returning id`); const b = await as('dir', `update appreciations_releve set texte = 'Très bon trimestre' where eleve_id = '${ali}' returning id`);
+  await db.exec(`update periodes set verrouillee = false where id = '${T1}'`);
+  return !a.ok && b.ok && b.res.rows.length === 1; });
+await test('relevé de notes : toutes les notes, moyennes, appréciation ; réservé au principal et à la direction', async () => {
+  const r = await as('prof2', `select donnees_releve('${cl4}', '${T1}') d`); const p = await as('prof', `select donnees_releve('${cl4}', '${T1}') d`); const e = await as('eleve', `select donnees_releve('${cl4}', '${T1}') d`);
+  if (!r.ok) return r.err; const d = r.res.rows[0].d, a = d.eleves.find(x => x.id === ali), fr = d.enseignements.find(x => x.id === FR);
+  return fr.evaluations.length === 6 && fr.evaluations.some(v => v.mode === 'facultatif') && Number(a.notes[E[1]].valeur) === 10 && a.notes[E[5]].statut === 'absent'
+    && Number(a.resultats[FR].moyenne) === 13.33 && a.resultats[HG].appreciation === 'Très bon trimestre' && Number(fr.evaluations.find(v => v.id === E[1]).moyenne_classe) === 11
+    && !p.ok && !e.ok || JSON.stringify([fr.evaluations.length, a.notes[E[1]], a.resultats[FR], p.ok, e.ok]); });
+
+await test('parcours éducatifs : un professeur de la classe ajoute ; professeur sans lien et élève refusés ; seul l’auteur modifie', async () => {
+  const a = await as('prof', `insert into parcours_eleves(eleve_id, periode_id, parcours, intitule) values ('${ali}', '${T1}', 'avenir', ' Stage d’observation ') returning id, intitule`);
+  const b = await as('prof3', `insert into parcours_eleves(eleve_id, periode_id, parcours, intitule) values ('${ali}', '${T1}', 'citoyen', 'Intrus')`);
+  const c = await as('eleve', `insert into parcours_eleves(eleve_id, periode_id, parcours, intitule) values ('${ali}', '${T1}', 'citoyen', 'Intrus')`);
+  const d = await as('prof', `insert into parcours_eleves(eleve_id, periode_id, parcours, intitule) values ('${ali}', '${T1}', 'sport', 'Mauvais parcours')`);
+  const e = await as('prof2', `update parcours_eleves set intitule = 'Change' returning id`); const f = await as('prof3', `select * from parcours_eleves`);
+  return a.ok && a.res.rows[0].intitule === 'Stage d’observation' && !b.ok && !c.ok && !d.ok && (!e.ok || e.res.rows.length === 0) && f.ok && f.res.rows.length === 0; });
+await test('parcours : bulletin validé → seul la direction modifie ; repris sur le bulletin', async () => {
+  await db.exec(`insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl4}', '${T1}', 'valide')`);
+  const a = await as('prof', `insert into parcours_eleves(eleve_id, periode_id, parcours, intitule) values ('${bea}', '${T1}', 'eac', 'Chorale')`);
+  const b = await as('dir', `insert into parcours_eleves(eleve_id, periode_id, parcours, intitule, detail) values ('${bea}', '${T1}', 'eac', 'Chorale', 'Concert de fin d’année') returning id`);
+  const c = await as('prof', `select regler_calcul_enseignement('${HG}', 1, 1)`);
+  await db.exec(`delete from bulletins_periode where classe_id = '${cl4}'`);
+  const d = (await as('prof2', `select donnees_bulletins('${cl4}', '${T1}') d`)).res.rows[0].d.eleves.find(x => x.id === bea);
+  return !a.ok && b.ok && !c.ok && d.parcours.length === 1 && d.parcours[0].parcours === 'eac' && d.parcours[0].detail === 'Concert de fin d’année'; });
+await test('engagements : principal et vie scolaire ajoutent, un professeur non ; année posée par le serveur ; pas de doublon ; repris sur le bulletin', async () => {
+  const a = await as('prof', `insert into engagements_eleves(eleve_id, type) values ('${ali}', 'Délégué de classe')`);
+  const b = await as('prof2', `insert into engagements_eleves(eleve_id, type) values ('${ali}', 'Délégué de classe') returning annee_id, auteur_id`);
+  const c = await as('vs2', `insert into engagements_eleves(eleve_id, type, detail) values ('${ali}', 'Éco-délégué', 'Tri des déchets') returning id`);
+  const d = await as('vs2', `insert into engagements_eleves(eleve_id, type) values ('${ali}', 'Délégué de classe')`);
+  const lecture = await as('prof', `select type from engagements_eleves where eleve_id = '${ali}'`); const x = await as('prof3', `select * from engagements_eleves`);
+  const act = (await un(`select id from annees_scolaires where active`)).id;
+  const bu = (await as('prof2', `select donnees_bulletins('${cl4}', '${T1}') d`)).res.rows[0].d.eleves.find(y => y.id === ali);
+  return !a.ok && b.ok && b.res.rows[0].annee_id === act && b.res.rows[0].auteur_id === U.prof2 && c.ok && !d.ok && lecture.res.rows.length === 2 && x.res.rows.length === 0
+    && bu.engagements.length === 2 && bu.parcours.length === 1; });
+const PDF = Buffer.from('%PDF-1.4\n% bulletin fictif\n').toString('base64');
+await test('anciens bulletins : la direction importe un PDF ; autre fichier refusé ; principal et CPE lisent, assistant et professeur non', async () => {
+  const a = await as('dir', `insert into anciens_bulletins(eleve_id, annee, libelle, nom, taille, contenu) values ('${ali}', '2025-2026', 'Trimestre 3', 'alpha-t3.pdf', 30, '${PDF}') returning id, auteur_id`);
+  const b = await as('dir', `insert into anciens_bulletins(eleve_id, annee, libelle, nom, taille, contenu) values ('${ali}', '2025-2026', 'Trimestre 2', 'x.pdf', 5, 'aGVsbG8=')`);
+  const c = await as('prof2', `insert into anciens_bulletins(eleve_id, annee, libelle, nom, taille, contenu) values ('${ali}', '2025-2026', 'Trimestre 2', 'y.pdf', 30, '${PDF}')`);
+  const d = await as('dir', `insert into anciens_bulletins(eleve_id, annee, libelle, nom, taille, contenu) values ('${ali}', '2025', 'Trimestre 2', 'z.pdf', 30, '${PDF}')`);
+  const lit = async u => { const r = await as(u, `select id from anciens_bulletins`); return r.ok ? r.res.rows.length : -1; };
+  const [pp, cpe, vs, pr] = [await lit('prof2'), await lit('cpe'), await lit('vs2'), await lit('prof')];
+  const e = await as('prof2', `update anciens_bulletins set libelle = 'Change' returning id`);
+  return a.ok && a.res.rows[0].auteur_id === U.dir && !b.ok && !c.ok && !d.ok && pp === 1 && cpe === 1 && vs === 0 && pr === 0 && (!e.ok || e.res.rows.length === 0) || JSON.stringify([a.err, b.ok, c.ok, d.ok, pp, cpe, vs, pr]); });
+await test('anciens bulletins : pas recopiés dans le journal ; supprimés par la direction seulement', async () => {
+  const j = await un(`select count(*)::int n from journal_audit where table_nom = 'anciens_bulletins'`);
+  const a = await as('prof2', `delete from anciens_bulletins returning id`); const b = await as('dir', `delete from anciens_bulletins returning id`);
+  return j.n === 0 && (!a.ok || a.res.rows.length === 0) && b.ok && b.res.rows.length === 1; });
+await test('relecture : en mode « classe », le professeur d’un groupe voit la moyenne de toute la classe', async () => {
+  await db.exec(`update parametres set valeur = '"classe"' where cle = 'moyenne_reference'`);
+  const p = (await mm10('prof')).find(r => r.enseignement_id === SVA); const v = (await mm10('prof')).some(r => r.enseignement_id === SVB);
+  await db.exec(`update parametres set valeur = '"groupe"' where cle = 'moyenne_reference'`);
+  return Number(p.moyenne_classe) === 14.75 && Number(p.maximum) === 18 && !v || JSON.stringify([p.moyenne_classe, p.maximum, v]); });
+await test('relecture : bulletin validé → le professeur ne change plus façon de compter, sous-matière, coefficient ni date ; la direction oui', async () => {
+  await db.exec(`insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl4}', '${T1}', 'valide')`);
+  const a = await as('prof2', `update evaluations set mode = 'bonus' where id = '${E[1]}'`); const b = await as('prof', `update evaluations set sous_matiere_id = null where id = '${S1}'`);
+  const c = await as('prof2', `update evaluations set coefficient = 3 where id = '${E[1]}'`); const d = await as('prof2', `update evaluations set titre = 'F1 bis' where id = '${E[1]}' returning id`);
+  const e = await as('prof2', `delete from evaluations where id = '${E[1]}'`); const f = await as('dir', `update evaluations set coefficient = 1 where id = '${E[1]}' returning id`);
+  await db.exec(`delete from bulletins_periode where classe_id = '${cl4}'; update evaluations set titre = 'F1' where id = '${E[1]}'`);
+  return !a.ok && !b.ok && !c.ok && d.ok && d.res.rows.length === 1 && !e.ok && f.ok || JSON.stringify([a.ok, b.ok, c.ok, d.err, e.ok, f.err]); });
+await test('relecture : bulletin validé → engagements figés pour la période ; un engagement daté après la période ne s’y affiche pas', async () => {
+  await db.exec(`insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl4}', '${T1}', 'valide')`);
+  const a = await as('vs2', `insert into engagements_eleves(eleve_id, type, debut) values ('${gil}', 'Délégué suppléant', '2026-10-01')`);
+  const b = await as('prof2', `delete from engagements_eleves where eleve_id = '${ali}' and type = 'Éco-délégué' returning id`);
+  const c = await as('vs2', `insert into engagements_eleves(eleve_id, type, debut) values ('${gil}', 'Délégué suppléant', '2027-01-10') returning id`);
+  await db.exec(`delete from bulletins_periode where classe_id = '${cl4}'`);
+  const bu = (await as('dir', `select donnees_bulletins('${cl4}', '${T1}') d`)).res.rows[0].d.eleves.find(x => x.id === gil);
+  const bu2 = (await as('dir', `select donnees_bulletins('${cl4}', '${T2}') d`)).res.rows[0].d.eleves.find(x => x.id === gil);
+  return !a.ok && !b.ok && c.ok && bu.engagements.length === 0 && bu2.engagements.length === 1 || JSON.stringify([a.ok, b.ok, c.err, bu.engagements, bu2.engagements]); });
+await test('relecture : bulletin du T1 validé → créer une sous-matière reste possible ; plusieurs « Autre engagement » avec des précisions différentes', async () => {
+  await db.exec(`insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl4}', '${T1}', 'valide')`);
+  const a = await as('prof2', `insert into sous_matieres(enseignement_id, libelle) values ('${FR}', 'Oral') returning id`);
+  const b = await as('prof2', `delete from sous_matieres where id = '${a.res?.rows?.[0]?.id}' returning id`);
+  await db.exec(`delete from bulletins_periode where classe_id = '${cl4}'`);
+  const c = await as('vs2', `insert into engagements_eleves(eleve_id, type, detail) values ('${bea}', 'Autre engagement', 'Club échecs') returning id`);
+  const d = await as('vs2', `insert into engagements_eleves(eleve_id, type, detail) values ('${bea}', 'Autre engagement', 'Journal du collège') returning id`);
+  const e = await as('vs2', `insert into engagements_eleves(eleve_id, type, detail) values ('${bea}', 'Autre engagement', 'Club échecs')`);
+  return a.ok && b.ok && c.ok && d.ok && !e.ok || JSON.stringify([a.err, b.err, c.err, d.err, e.ok]); });
+await test('conservation : relevé, parcours, engagements et anciens bulletins entrent dans le bilan de purge', async () => {
+  const r = await as('dir', 'select purger_donnees_expirees(false) b'); const c = r.res?.rows?.[0]?.b?.categories || {};
+  return r.ok && ['appreciations_releve', 'parcours_eleves', 'engagements_eleves'].every(t => t in (c.notes || {})) && ['anciens_bulletins', 'parcours_eleves'].every(t => t in (c.eleves_partis || {})) || JSON.stringify(c); });
+await test('étape 10 : fonctions fermées aux visiteurs ; calcul interne fermé à tous', async () => {
+  const r = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('regler_calcul_enseignement','donnees_releve','peut_engagement','voit_anciens_bulletins','arrondir_moyenne','calcul_ens_fige','cle_reference','calcul_moyennes_parts')
+    and has_function_privilege('anon', p.oid, 'execute')`);
+  const s = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('calcul_moyennes_parts','calcul_moyennes_ens') and has_function_privilege('authenticated', p.oid, 'execute')`);
+  return r.rows.length === 0 && s.rows.length === 0 ? true : r.rows.concat(s.rows).map(x => x.proname).join(','); });
+await test('étape 10 : les nouvelles tables ont la RLS et rien n’est lisible sans connexion', async () => {
+  for (const t of ['sous_matieres', 'appreciations_releve', 'parcours_eleves', 'engagements_eleves', 'anciens_bulletins']) {
+    const r = await as('anon', `select * from ${t}`); if (r.ok && r.res.rows.length) return 'fuite ' + t;
+    const k = await un(`select relrowsecurity r from pg_class where relname = '${t}'`); if (!k.r) return 'sans RLS ' + t; }
+  return true; });
 
 console.log(`\n${n - fails}/${n} tests réussis`);
 process.exit(fails ? 1 : 0);

@@ -9,7 +9,7 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 ## Finalités
 1. Suivi de l'assiduité : appel, absences, retards, sorties, justificatifs, dépôt des téléphones.
 2. Discipline : punitions, sanctions, incidents, retenues.
-3. Évaluation : notes, compétences du socle, appréciations, bulletins, conseils de classe, bilans de fin de cycle.
+3. Évaluation : notes, compétences du socle, appréciations, bulletins, relevés de notes, parcours éducatifs et engagements de l'élève, anciens bulletins (PDF des années précédentes), conseils de classe, bilans de fin de cycle.
 4. Vie scolaire : passages à l'infirmerie, observations, rubriques de l'appel (oublis, travail non fait, valorisations), exclusions ponctuelles de cours, suivi de l'absentéisme (actions menées auprès des familles), carnet de correspondance, emploi du temps, cahier de textes, progressions.
 5. Gestion des comptes du personnel et sécurité (connexion, double authentification, journal d'audit).
 
@@ -20,7 +20,7 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 - Passages à l'infirmerie (données de santé, art. 9) : *base à déterminer avec le DPD* (par exemple sauvegarde des intérêts vitaux, art. 9.2.c, pour l'urgence, et consentement ou contrat pour le reste).
 
 ## Personnes concernées et données
-- **Élèves** : nom, prénom, date de naissance, INE, classe, groupe, photo (si autorisée), présences, retards, sorties (qui a autorisé, qui a récupéré l'élève), punitions, sanctions, incidents, observations, passages à l'infirmerie (motif, suite), notes, compétences, appréciations, suivi « vu / fait » du cahier de textes.
+- **Élèves** : nom, prénom, date de naissance, INE, classe, groupe, photo (si autorisée), présences, retards, sorties (qui a autorisé, qui a récupéré l'élève), punitions, sanctions, incidents, observations, passages à l'infirmerie (motif, suite), notes, compétences, appréciations (bulletin et relevé), parcours éducatifs, engagements (délégué…), anciens bulletins (PDF), suivi « vu / fait » du cahier de textes.
 - **Personnel** : nom, prénom, adresse électronique, rôles, enseignements, emploi du temps, indisponibilités, dernière connexion, actions inscrites au journal d'audit.
 - **Responsables légaux** : *pas encore dans l'appli (espace familles, phase 2).*
 
