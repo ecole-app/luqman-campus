@@ -10,7 +10,7 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 1. Suivi de l'assiduité : appel, absences, retards, sorties, justificatifs, dépôt des téléphones.
 2. Discipline : punitions, sanctions, incidents, retenues.
 3. Évaluation : notes, compétences du socle, appréciations, bulletins, relevés de notes, parcours éducatifs et engagements de l'élève, anciens bulletins (PDF des années précédentes), conseils de classe, bilans de fin de cycle.
-4. Vie scolaire : passages à l'infirmerie, observations, rubriques de l'appel (oublis, travail non fait, valorisations), exclusions ponctuelles de cours, suivi de l'absentéisme (actions menées auprès des familles), carnet de correspondance, emploi du temps, cahier de textes, progressions.
+4. Vie scolaire : passages à l'infirmerie, observations, rubriques de l'appel (oublis, travail non fait, valorisations), exclusions ponctuelles de cours, suivi de l'absentéisme (actions menées auprès des familles), carnet de correspondance, emploi du temps, agenda de l'établissement, absences et remplacements des professeurs (nature de l'absence, sans motif), services des professeurs (heures, sous-matières), cahier de textes, progressions.
 5. Gestion des comptes du personnel et sécurité (connexion, double authentification, journal d'audit).
 
 ## Bases légales (proposition)
@@ -21,7 +21,7 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 
 ## Personnes concernées et données
 - **Élèves** : nom, prénom, date de naissance, INE, classe, groupe, photo (si autorisée), présences, retards, sorties (qui a autorisé, qui a récupéré l'élève), punitions, sanctions, incidents, observations, passages à l'infirmerie (motif, suite), notes, compétences, appréciations (bulletin et relevé), parcours éducatifs, engagements (délégué…), anciens bulletins (PDF), suivi « vu / fait » du cahier de textes.
-- **Personnel** : nom, prénom, adresse électronique, rôles, enseignements, emploi du temps, indisponibilités, dernière connexion, actions inscrites au journal d'audit.
+- **Personnel** : nom, prénom, adresse électronique, rôles, enseignements, emploi du temps, indisponibilités, absences (nature : absence, formation, sortie, mission, autre ; jamais de motif de santé), pense-bête et réglages d'accueil (privés, non journalisés), dernière connexion, actions inscrites au journal d'audit.
 - **Responsables légaux** : *pas encore dans l'appli (espace familles, phase 2).*
 
 ## Destinataires

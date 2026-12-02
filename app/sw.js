@@ -1,8 +1,8 @@
 // Luqmân Campus — service worker : l'appli s'ouvre même sans réseau.
 // Les fichiers de l'appli sont pris sur le réseau en priorité (mises à jour immédiates), sinon dans le cache.
 // Les données (Supabase) ne passent jamais par ce cache : l'appli gère elle-même sa copie hors ligne.
-const CACHE = 'lc-app-v25';
-const FICHIERS = ['./', './index.html', './config.js', './vie-scolaire.js', './vie-scolaire-2.js', './vie-scolaire-3.js', './notes.js', './bulletins.js', './notes-bulletins.js', './conseil.js', './edt.js', './edt-solveur.js', './pedagogie.js', './connexion.js', './manifest.webmanifest', './icon.svg', './icon-192.png',
+const CACHE = 'lc-app-v26';
+const FICHIERS = ['./', './index.html', './config.js', './vie-scolaire.js', './vie-scolaire-2.js', './vie-scolaire-3.js', './notes.js', './bulletins.js', './notes-bulletins.js', './conseil.js', './edt.js', './edt-solveur.js', './pedagogie.js', './accueil.js', './connexion.js', './manifest.webmanifest', './icon.svg', './icon-192.png',
   './vendor/supabase-2.119.2.js', './fonts/polices.css',
   './fonts/dm-sans-latin-400-normal.woff2', './fonts/dm-sans-latin-500-normal.woff2', './fonts/dm-sans-latin-700-normal.woff2', './fonts/playfair-display-latin-600-normal.woff2', './fonts/playfair-display-latin-700-normal.woff2'];
 

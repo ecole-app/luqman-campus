@@ -45,6 +45,7 @@ await db.exec(readFileSync(new URL('../migrations/0023_vie_scolaire_reprise_pron
 await db.exec(readFileSync(new URL('../migrations/0024_role_cpe.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0025_cpe_droits.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0026_notes_bulletins.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0027_accueil_agenda_services.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -1226,6 +1227,149 @@ await test('audit (relecture) : la direction ne peut ni désactiver ni supprimer
   const n = await un(`select count(*)::int n from user_roles where role='gestionnaire'`); const x = await un(`select actif from profils where id='${U.gest}'`);
   return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && n.n >= 1 && x.actif === true; });
 
+// ---------- Étape 11 : accueil, agenda, absences de professeurs, remplacements, planning, services ----------
+U.prof3 = '00000000-0000-0000-0000-00000000000b';
+await db.exec(`insert into auth.users values ('${U.prof3}'); insert into profils(id, nom, prenom) values ('${U.prof3}', 'Troisieme', 'Test'); insert into user_roles(user_id, role) values ('${U.prof3}', 'professeur')`);
+const J11 = '2030-03-12';
+const cours11 = async (ens, h1, h2) => (await un(`insert into cours(enseignement_id, debut, fin) values ('${ens}', timestamptz '${J11} ${h1}+01', timestamptz '${J11} ${h2}+01') returning id`)).id;
+const c11a = await cours11(ensEps, '09:00', '09:55'), c11b = await cours11(ensEps, '11:00', '11:55'), c11m = await cours11(ensMath, '09:00', '09:55');
+const nbLignes = async (u, sql) => { const r = await as(u, sql); return r.ok ? r.res.rows.length : -1; };
+await test('étape 11 — planning : chacun ne voit que ses cours ; élève, visiteur, période invalide ou trop longue refusés', async () => {
+  const p = (await as('prof', `select mon_planning('${J11}', '${J11}') p`)).res.rows[0].p, q = (await as('prof2', `select mon_planning('${J11}', '${J11}') p`)).res.rows[0].p;
+  const e = await as('eleve', `select mon_planning('${J11}', '${J11}')`), f = await as('prof', `select mon_planning('${J11}', '2029-01-01')`), g = await as('prof', `select mon_planning('2029-01-01', '2030-12-31')`);
+  const v = await as('anon', `select mon_planning('${J11}', '${J11}')`);
+  return p.length === 2 && p.every(x => [c11a, c11b].includes(x.id)) && q.length === 1 && q[0].id === c11m && q[0].classe === '5e A' && !e.ok && !f.ok && !g.ok && !v.ok
+    || JSON.stringify([p.length, q, e.ok, f.ok, g.ok, v.ok]); });
+await test('étape 11 — agenda : la CPE et la direction écrivent (auteur posé par le serveur) ; assistant, professeur, élève non ; le personnel lit', async () => {
+  const ins = u => as(u, `insert into agenda_evenements(titre, type, debut, fin, classe_id, created_by) values ('Conseil 5e A', 'conseil', timestamptz '2030-03-20 17:00+01', timestamptz '2030-03-20 18:30+01', '${cl5}', '${U.eleve}') returning created_by`);
+  const a = await ins('cpe'), b = await ins('vs2'), c = await ins('prof'), d = await ins('eleve'), e = await ins('dir');
+  const m = await as('prof', `update agenda_evenements set titre = 'Piraté' returning id`), s = await as('vs2', `delete from agenda_evenements returning id`);
+  const lp = await nbLignes('prof', 'select id from agenda_evenements'), lv = await nbLignes('vs2', 'select id from agenda_evenements'), le = await nbLignes('eleve', 'select id from agenda_evenements');
+  return a.ok && a.res.rows[0].created_by === U.cpe && !b.ok && !c.ok && !d.ok && e.ok && e.res.rows[0].created_by === U.dir && (!m.ok || m.res.rows.length === 0) && (!s.ok || s.res.rows.length === 0)
+    && lp === 2 && lv === 2 && le <= 0 || JSON.stringify([a.err, b.ok, c.ok, d.ok, e.err, lp, lv, le]); });
+await test('étape 11 — agenda : fin avant début, titre vide et type inconnu refusés', async () => {
+  const a = await as('cpe', `insert into agenda_evenements(titre, debut, fin) values ('Retour', timestamptz '2030-03-20 10:00+01', timestamptz '2030-03-20 09:00+01')`);
+  const b = await as('cpe', `insert into agenda_evenements(titre, debut, fin) values ('  ', timestamptz '2030-03-20 10:00+01', timestamptz '2030-03-20 11:00+01')`);
+  const c = await as('cpe', `insert into agenda_evenements(titre, type, debut, fin) values ('Fête', 'inconnu', timestamptz '2030-03-20 10:00+01', timestamptz '2030-03-20 11:00+01')`);
+  return !a.ok && !b.ok && !c.ok; });
+await test('étape 11 — absences : saisies par la vie scolaire, lues par elle et la personne concernée seulement ; pas de non-professeur ni de « maladie »', async () => {
+  const a = await as('vs2', `insert into absences_professeurs(professeur_id, debut, fin, nature, saisi_par) values ('${U.prof}', timestamptz '${J11} 08:00+01', timestamptz '${J11} 13:00+01', 'formation', '${U.eleve}') returning saisi_par`);
+  const b = await as('prof', `insert into absences_professeurs(professeur_id, debut, fin) values ('${U.prof}', timestamptz '${J11} 08:00+01', timestamptz '${J11} 09:00+01')`);
+  const c = await as('vs2', `insert into absences_professeurs(professeur_id, debut, fin) values ('${U.eleve}', timestamptz '${J11} 08:00+01', timestamptz '${J11} 09:00+01')`);
+  const d = await as('vs2', `insert into absences_professeurs(professeur_id, debut, fin, nature) values ('${U.prof}', timestamptz '${J11} 08:00+01', timestamptz '${J11} 09:00+01', 'maladie')`);
+  const e = await as('vs2', `insert into absences_professeurs(professeur_id, debut, fin) values ('${U.prof}', timestamptz '${J11} 10:00+01', timestamptz '${J11} 09:00+01')`);
+  const m = await as('vs2', `update absences_professeurs set professeur_id = '${U.prof2}' returning professeur_id`);
+  const l = async u => nbLignes(u, 'select id from absences_professeurs');
+  const [lp, lp2, lv, lc, le] = [await l('prof'), await l('prof2'), await l('vs2'), await l('cpe'), await l('eleve')];
+  return a.ok && a.res.rows[0].saisi_par === U.vs2 && !b.ok && !c.ok && !d.ok && !e.ok && m.ok && m.res.rows[0].professeur_id === U.prof && lp === 1 && lp2 === 0 && lv === 1 && lc === 1 && le <= 0
+    || JSON.stringify([a.err, b.ok, c.ok, d.ok, e.ok, m.res?.rows, lp, lp2, lv, lc, le]); });
+await test('étape 11 — remplacements à traiter : cours du professeur absent avec la nature de l’absence et le cumul ; réservé à la vie scolaire', async () => {
+  const a = await as('vs2', `select remplacements_a_traiter('${J11}', '${J11}') r`), r = a.res.rows[0].r;
+  const x = r.cours.find(c => c.id === c11a), y = r.cours.find(c => c.id === c11b), z = r.cours.find(c => c.id === c11m), bil = r.bilan.find(p => p.id === U.prof);
+  const b = await as('prof', `select remplacements_a_traiter('${J11}', '${J11}')`), c = await as('eleve', `select remplacements_a_traiter('${J11}', '${J11}')`);
+  const d = await as('vs2', `select remplacements_a_traiter('${J11}', '2031-12-31')`);
+  return a.ok && x?.etat === 'a_pourvoir' && x.nature === 'formation' && y?.etat === 'a_pourvoir' && !z && bil?.cours_manques === 2 && !b.ok && !c.ok && !d.ok
+    || JSON.stringify([a.err, x, y, z, bil, b.ok, c.ok, d.ok]); });
+await test('étape 11 — propositions : seulement les professeurs libres (ni en cours, ni absents, ni le titulaire), les moins sollicités d’abord', async () => {
+  const a = (await as('vs2', `select * from profs_disponibles('${c11a}')`)).res.rows.map(x => x.id);
+  await db.exec(`insert into cours(enseignement_id, debut, fin, remplacant_id) values
+    ('${ensEps}', timestamptz '2030-04-02 10:00+01', timestamptz '2030-04-02 10:55+01', '${U.prof3}'),
+    ('${ensEps}', timestamptz '2030-04-03 10:00+01', timestamptz '2030-04-03 10:55+01', '${U.prof2}'),
+    ('${ensEps}', timestamptz '2030-04-04 10:00+01', timestamptz '2030-04-04 10:55+01', '${U.prof2}')`);
+  const b = (await as('vs2', `select * from profs_disponibles('${c11b}')`)).res.rows;
+  await db.exec(`insert into absences_professeurs(professeur_id, debut, fin) values ('${U.prof3}', timestamptz '${J11} 10:30+01', timestamptz '${J11} 12:00+01')`);
+  const c = (await as('vs2', `select * from profs_disponibles('${c11b}')`)).res.rows.map(x => x.id);
+  await db.exec(`delete from absences_professeurs where professeur_id = '${U.prof3}'`);
+  const d = await as('prof', `select * from profs_disponibles('${c11a}')`), e = await nbLignes('eleve', `select * from profs_disponibles('${c11a}')`);
+  const i3 = b.findIndex(x => x.id === U.prof3), i2 = b.findIndex(x => x.id === U.prof2);
+  return a.includes(U.prof3) && !a.includes(U.prof2) && !a.includes(U.prof) && i3 >= 0 && i2 > i3 && b[i3].remplacements === 1 && b[i2].remplacements >= 3 && b[i3].minutes === 55
+    && !c.includes(U.prof3) && c.includes(U.prof2) && (!d.ok || d.res.rows.length === 0) && e <= 0
+    || JSON.stringify([a, b, c, d.ok, e]); });
+await test('étape 11 — remplacement : visible au planning du titulaire et du remplaçant, au bilan et à l’accueil ; retiré, tout redevient normal', async () => {
+  const r = await as('vs2', `select remplacer_cours('${c11a}', '${U.prof3}')`);
+  const pl = async u => (await as(u, `select mon_planning('${J11}', '${J11}') p`)).res.rows[0].p;
+  const t = (await pl('prof')).find(x => x.id === c11a), rem = await pl('prof3'), t2 = await pl('prof2');
+  const bil = (await as('vs2', `select remplacements_a_traiter('${J11}', '${J11}') r`)).res.rows[0].r;
+  const x = bil.cours.find(c => c.id === c11a), b3 = bil.bilan.find(p => p.id === U.prof3);
+  await as('vs2', `select remplacer_cours('${c11a}', null)`);
+  const apres = (await pl('prof3')).length;
+  return r.ok && t.remplacant === 'Test Troisieme' && t.je_remplace === false && rem.length === 1 && rem[0].id === c11a && rem[0].je_remplace === true && rem[0].titulaire === 'Test Benali'
+    && !t2.some(c => c.id === c11a) && x.etat === 'remplace' && x.remplacant === 'Test Troisieme' && b3.remplacements === 1 && b3.minutes === 55 && apres === 0
+    || JSON.stringify([r.err, t, rem, x, b3, apres]); });
+await test('étape 11 — cours non assuré : la vie scolaire note la suite et le cours est annulé ; le professeur ne peut pas ; retirer rend le cours', async () => {
+  const a = await as('prof', `select declarer_suite_cours('${c11b}', 'permanence', 'x')`);
+  const b = await as('vs2', `select declarer_suite_cours('${c11b}', 'permanence', 'Élèves en salle d''étude')`);
+  const x = await un(`select annule, motif_annulation, suite_non_assure, note_suite from cours where id = '${c11b}'`);
+  const c = await as('vs2', `select declarer_suite_cours('${c11b}', 'inconnue')`), l = await as('vs2', `select declarer_suite_cours('${c11b}', 'autre', '${'x'.repeat(201)}')`);
+  const r = (await as('vs2', `select remplacements_a_traiter('${J11}', '${J11}') r`)).res.rows[0].r.cours.find(k => k.id === c11b);
+  const d = await as('vs2', `select declarer_suite_cours('${c11b}', null)`); const y = await un(`select annule, motif_annulation, suite_non_assure, note_suite from cours where id = '${c11b}'`);
+  return !a.ok && b.ok && x.annule === true && /^Cours non assuré/.test(x.motif_annulation) && x.suite_non_assure === 'permanence' && x.note_suite === 'Élèves en salle d\'étude' && !c.ok && !l.ok
+    && r.etat === 'non_assure' && d.ok && y.annule === false && y.motif_annulation === null && y.suite_non_assure === null && y.note_suite === null
+    || JSON.stringify([a.ok, b.err, x, c.ok, l.ok, r, d.err, y]); });
+await test('étape 11 — cours rétabli : la suite donnée à un cours non assuré est effacée', async () => {
+  await as('vs2', `select declarer_suite_cours('${c11b}', 'permanence', 'Salle d''étude')`);
+  const a = await as('vs2', `select annuler_cours('${c11b}', false, null)`); const x = await un(`select annule, motif_annulation, suite_non_assure, note_suite from cours where id = '${c11b}'`);
+  return a.ok && x.annule === false && x.suite_non_assure === null && x.note_suite === null || JSON.stringify([a.err, x]); });
+await test('étape 11 — cours non assuré : une annulation déjà posée est gardée ; un remplaçant efface la suite ; pas de suite sur un cours remplacé', async () => {
+  await as('vs2', `select annuler_cours('${c11b}', true, 'Sortie de la classe')`);
+  const a = await as('vs2', `select declarer_suite_cours('${c11b}', 'rattrapage')`); const x = await un(`select annule, motif_annulation from cours where id = '${c11b}'`);
+  await as('vs2', `select declarer_suite_cours('${c11b}', null)`); const y = await un(`select annule, motif_annulation, suite_non_assure from cours where id = '${c11b}'`);
+  await as('vs2', `select annuler_cours('${c11b}', false, null)`);
+  await as('vs2', `select declarer_suite_cours('${c11b}', 'permanence')`);
+  const r = await as('vs2', `select remplacer_cours('${c11b}', '${U.prof3}')`); const z = await un(`select annule, motif_annulation, suite_non_assure, remplacant_id from cours where id = '${c11b}'`);
+  const s = await as('vs2', `select declarer_suite_cours('${c11b}', 'permanence')`);
+  await as('vs2', `select remplacer_cours('${c11b}', null)`);
+  return a.ok && x.annule === true && x.motif_annulation === 'Sortie de la classe' && y.annule === true && y.motif_annulation === 'Sortie de la classe' && y.suite_non_assure === null
+    && r.ok && z.annule === false && z.motif_annulation === null && z.suite_non_assure === null && z.remplacant_id === U.prof3 && !s.ok && /remplaçant/.test(s.err)
+    || JSON.stringify([a.err, x, y, r.err, z, s.err]); });
+const cP11 = (await un(`insert into cours(enseignement_id, debut, fin) values ('${ensEps}', now() - interval '5 hours', now() - interval '4 hours') returning id`)).id;
+const cR11 = (await un(`insert into cours(enseignement_id, debut, fin, remplacant_id) values ('${ensEps}', now() + interval '3 days', now() + interval '3 days 55 minutes', '${U.prof3}') returning id`)).id;
+await test('étape 11 — accueil : cahiers à saisir, bulletins (appréciations, conseil), remplacements, agenda ; réservé au personnel', async () => {
+  const get = async u => (await as(u, 'select accueil_donnees() d')).res.rows[0].d;
+  const p = await get('prof'), p2 = await get('prof2'), p3 = await get('prof3'); const e = await as('eleve', 'select accueil_donnees()'), v = await as('anon', 'select accueil_donnees()');
+  await as('prof', `select ecrire_cahier('${cP11}', 'Séance faite', null)`); const apres = await get('prof');
+  const bu = p.bulletins.find(b => b.enseignement_id === ensEps);
+  const r1 = p.remplacements.find(x => x.id === cR11), r3 = p3.remplacements.find(x => x.id === cR11);
+  return p.cahiers.liste.some(x => x.id === cP11) && p.cahiers.total >= 1 && !p2.cahiers.liste.some(x => x.id === cP11) && !apres.cahiers.liste.some(x => x.id === cP11)
+    && bu && bu.statut === 'ouvert' && bu.attendues >= 2 && typeof bu.appreciations === 'number' && typeof bu.evaluations === 'number' && bu.conseil && new Date(bu.conseil).getFullYear() === 2030
+    && !p2.bulletins.some(b => b.enseignement_id === ensEps) && p2.bulletins.some(b => b.enseignement_id === ensMath)
+    && r1?.etat === 'remplace' && r1.autre === 'Test Troisieme' && r3?.etat === 'assure' && r3.autre === 'Test Benali' && !p2.remplacements.some(x => x.id === cR11)
+    && p.agenda.some(x => x.titre === 'Conseil 5e A' && x.classe === '5e A') && Array.isArray(p.fermetures) && typeof p.semaine === 'string' && p.periode && !e.ok && !v.ok
+    || JSON.stringify([p.cahiers, bu, r1, r3, p.agenda.length, p.periode, e.ok, v.ok]); });
+await test('étape 11 — réglages personnels : lus et écrits par la personne seule (même pas la direction) ; limites ; rien dans le journal', async () => {
+  const a = await as('prof', `insert into reglages_utilisateur(accueil, pense_bete) values ('[{"id":"edt","on":true}]'::jsonb, 'Penser à la sortie VTT') returning user_id`);
+  const b = await as('prof', `insert into reglages_utilisateur(user_id, pense_bete) values ('${U.prof2}', 'Intrus')`);
+  const c = await as('prof2', `insert into reglages_utilisateur(pense_bete) values ('Le mien')`);
+  const lp = await as('prof', 'select pense_bete from reglages_utilisateur'), l2 = await nbLignes('prof2', 'select 1 from reglages_utilisateur'), ld = await nbLignes('dir', 'select 1 from reglages_utilisateur'), lg = await nbLignes('gest', 'select 1 from reglages_utilisateur');
+  const m = await as('dir', `update reglages_utilisateur set pense_bete = 'Piraté' returning user_id`);
+  const long = await as('vs2', `insert into reglages_utilisateur(pense_bete) values ('${'x'.repeat(3001)}')`), trop = await as('cpe', `insert into reglages_utilisateur(accueil) values ('[${Array(21).fill('{}').join(',')}]'::jsonb)`), pasTab = await as('cpe', `insert into reglages_utilisateur(accueil) values ('{"a":1}'::jsonb)`);
+  const gros = await as('cpe', `insert into reglages_utilisateur(accueil) values ('[${Array(20).fill('"' + 'x'.repeat(300) + '"').join(',')}]'::jsonb)`);
+  const e = await as('eleve', `insert into reglages_utilisateur(pense_bete) values ('x')`);
+  const u = await as('prof', `update reglages_utilisateur set pense_bete = 'Modifié' where user_id = '${U.prof}' returning pense_bete`);
+  const j = await un(`select count(*)::int n from journal_audit where table_nom = 'reglages_utilisateur'`);
+  return a.ok && a.res.rows[0].user_id === U.prof && !b.ok && c.ok && lp.res.rows.length === 1 && l2 === 1 && ld === 0 && lg === 0 && (!m.ok || m.res.rows.length === 0)
+    && !long.ok && !trop.ok && !pasTab.ok && !gros.ok && !e.ok && u.ok && u.res.rows[0].pense_bete === 'Modifié' && j.n === 0
+    || JSON.stringify([a.err, b.ok, c.err, lp.res?.rows, l2, ld, lg, m.res?.rows, long.ok, trop.ok, pasTab.ok, e.ok, u.err, j.n]); });
+await test('étape 11 — services : la direction voit tout, un professeur seulement le sien ; volume horaire, sous-matières, devoirs par période', async () => {
+  const all = (await as('dir', `select services_professeurs() s`)).res.rows[0].s, mine = (await as('prof', `select services_professeurs('${U.prof}') s`)).res.rows[0].s;
+  const a = await as('prof', `select services_professeurs()`), b = await as('prof', `select services_professeurs('${U.prof2}')`), c = await as('eleve', `select services_professeurs('${U.eleve}')`), d = await as('vs2', `select services_professeurs()`);
+  const s1 = all.find(x => x.id === U.prof), s3 = all.find(x => x.id === U.prof3), e1 = s1?.enseignements.find(e => e.id === ensEps);
+  return all.length >= 2 && s1 && e1 && e1.classe === '5e A' && Array.isArray(e1.sous_matieres) && typeof e1.evaluations === 'object' && Number(s1.heures_hebdo) >= 0
+    && s1.cours.prevus_min > 0 && s1.cours.remplaces_min >= 55 && s1.cours.faits_min >= 0 && mine.length === 1 && mine[0].id === U.prof && !a.ok && !b.ok && !c.ok && !d.ok
+    && (!s3 || s3.cours.assures_min >= 55)
+    || JSON.stringify([all.length, s1, mine.length, a.ok, b.ok, c.ok, d.ok]); });
+await test('étape 11 : les absences de professeurs entrent dans le bilan de purge (vie scolaire) ; l’agenda et les réglages personnels n’en font pas partie', async () => {
+  const r = await as('dir', 'select purger_donnees_expirees(false) b'); const c = r.res?.rows?.[0]?.b?.categories || {};
+  return r.ok && 'absences_professeurs' in (c.vie_scolaire || {}) && !JSON.stringify(c).includes('reglages_utilisateur') || JSON.stringify(c.vie_scolaire); });
+await test('étape 11 : fonctions fermées aux visiteurs, nouvelles tables avec la RLS et illisibles sans connexion', async () => {
+  const r = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('est_moi','mon_planning','accueil_donnees','remplacements_a_traiter','profs_disponibles','declarer_suite_cours','services_professeurs')
+    and has_function_privilege('anon', p.oid, 'execute')`);
+  const s = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agenda_regles','absence_prof_regles','cours_suite_coherente') and has_function_privilege('authenticated', p.oid, 'execute')`);
+  for (const t of ['agenda_evenements', 'absences_professeurs', 'reglages_utilisateur']) {
+    const x = await as('anon', `select * from ${t}`); if (x.ok && x.res.rows.length) return 'fuite ' + t;
+    const k = await un(`select relrowsecurity r from pg_class where relname = '${t}'`); if (!k.r) return 'sans RLS ' + t; }
+  return r.rows.length === 0 && s.rows.length === 0 ? true : r.rows.concat(s.rows).map(x => x.proname).join(','); });
+
 await db.exec(lire('acces_libre.sql'));
 await test('accès libre : un visiteur voit les élèves et peut lancer le contrôle d’import', async () => {
   const a = await as('anon', 'select * from eleves'); const b = await as('anon', `select controler_import_eleves('[{"nom":"A"}]'::jsonb) as r`);
@@ -1327,7 +1471,23 @@ await test('accès libre : sous-matières, relevé, parcours, engagements et anc
   await db.exec(`delete from sous_matieres where libelle = 'Libre'; delete from appreciations_releve; delete from parcours_eleves; delete from engagements_eleves; delete from anciens_bulletins`);
   return [a, b, c, d, e, f, g, h].every(r => r.ok) && h.res.rows.length === 1 || JSON.stringify([a, b, c, d, e, f, g, h].map(r => r.ok || r.err)); });
 await test('accès libre : est_cpe vrai sans connexion (mode test)', async () => { const r = await as('anon', 'select est_cpe() r'); return r.ok && r.res.rows[0].r === true; });
+await test('accès libre : agenda, absences, remplacements, planning, accueil et services utilisables sans connexion (étape 11) ; réglages personnels non', async () => {
+  const a = await as('anon', `insert into agenda_evenements(titre, debut, fin) values ('Libre', timestamptz '2030-05-02 10:00+01', timestamptz '2030-05-02 11:00+01') returning id`);
+  const b = await as('anon', `insert into absences_professeurs(professeur_id, debut, fin) values ('${U.prof}', timestamptz '2030-05-02 08:00+01', timestamptz '2030-05-02 12:00+01') returning id`);
+  const c = await as('anon', `select remplacements_a_traiter('2030-05-02', '2030-05-02') r`), d = await as('anon', `select mon_planning('${J11}', '${J11}') p`);
+  const e = await as('anon', 'select accueil_donnees() d'), f = await as('anon', 'select services_professeurs() s'), g = await as('anon', `select * from profs_disponibles('${c11a}')`);
+  const h = await as('anon', `select declarer_suite_cours('${c11b}', 'autre', 'Libre')`), i = await as('anon', `select declarer_suite_cours('${c11b}', null)`);
+  const j = await as('anon', `insert into reglages_utilisateur(pense_bete) values ('x')`);
+  await db.exec(`delete from agenda_evenements where titre = 'Libre'; delete from absences_professeurs where debut = timestamptz '2030-05-02 08:00+01'`);
+  return [a, b, c, d, e, f, g, h, i].every(r => r.ok) && d.res.rows[0].p.length === 3 && !j.ok || JSON.stringify([a, b, c, d, e, f, g, h, i].map(r => r.ok || r.err).concat([j.ok])); });
 await db.exec(lire('retirer_acces_libre.sql'));
+await test('après le retrait (étape 11) : plus d’agenda, d’absences, de planning ni d’accueil sans connexion ; « est_moi » redevient strict', async () => {
+  const a = await as('anon', 'select * from agenda_evenements'), b = await as('anon', 'select * from absences_professeurs');
+  const c = await as('anon', `select mon_planning('${J11}', '${J11}')`), d = await as('anon', 'select accueil_donnees()'), e = await as('anon', `select declarer_suite_cours('${c11b}', 'autre')`), f = await as('anon', 'select services_professeurs()');
+  const m = await as('prof', `select est_moi('${U.prof}') a, est_moi('${U.prof2}') b, est_moi(null) c`);
+  const p2 = (await as('prof2', `select mon_planning('${J11}', '${J11}') p`)).res.rows[0].p;
+  return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && !c.ok && !d.ok && !e.ok && !f.ok && m.res.rows[0].a === true && m.res.rows[0].b === false && m.res.rows[0].c === false && p2.length === 1
+    || JSON.stringify([a.ok, b.ok, c.ok, d.ok, e.ok, f.ok, m.res?.rows, p2.length]); });
 await test('après le retrait : plus de rubriques, de récapitulatifs, d’exclusion ni de carnet sans connexion', async () => {
   const a = await as('anon', 'select * from rubriques_appel'); const b = await as('anon', 'select * from carnet_messages'); const c = await as('anon', `select * from recap_absences(current_date - 30, current_date)`);
   const d = await as('anon', `select * from compteurs_rubriques(array['${adam}']::uuid[])`); const e = await as('anon', `select mes_droits_vie_scolaire()`);

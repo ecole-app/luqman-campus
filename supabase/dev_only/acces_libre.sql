@@ -132,5 +132,14 @@ grant select, insert, delete on public.anciens_bulletins to anon;
 grant execute on function public.regler_calcul_enseignement(uuid, numeric, numeric), public.donnees_releve(uuid, uuid),
   public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid), public.arrondir_moyenne(numeric), public.calcul_ens_fige(uuid, uuid), public.periode_figee(uuid, uuid), public.engagement_fige(uuid, uuid, date), public.cle_reference(uuid) to anon;
 
+-- ---- Étape 11 : agenda, absences de professeurs, remplacements, planning, accueil, services ----
+-- Sans connexion, « tout le monde est moi » : le planning et l'accueil montrent tous les cours. Les réglages personnels
+-- (blocs de l'accueil, pense-bête) ne sont pas ouverts : sans connexion, l'appli les garde sur l'appareil.
+create or replace function public.est_moi(p_id uuid) returns boolean
+language sql stable set search_path = public as $$ select true $$;
+grant select, insert, update, delete on public.agenda_evenements, public.absences_professeurs to anon;
+grant execute on function public.est_moi(uuid), public.mon_planning(date, date), public.accueil_donnees(), public.remplacements_a_traiter(date, date),
+  public.profs_disponibles(uuid), public.declarer_suite_cours(uuid, text, text), public.services_professeurs(uuid) to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

@@ -21,7 +21,7 @@ Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seu
 - **Anciens bulletins** : importer les bulletins des années précédentes (PDF exportés de Pronote), rangés par élève. Avec de vraies données : seulement après la mise en service (étape 0b).
 - Les « avis pour le professeur principal » de Pronote sont les appréciations : rien de plus à faire.
 
-## Étape 11 — Page d'accueil et emploi du temps
+## Étape 11 — Page d'accueil et emploi du temps — fait le 2-12-2026 (migration 0027, voir JOURNAL ; pas fait : emploi du temps des salles et du matériel, affichage A/B sur plusieurs semaines dans le planning, règle « sortie pédagogique »)
 - **Accueil personnalisable** (blocs à choisir et à déplacer) : emploi du temps de la semaine avec raccourcis sur chaque cours (appel, cahier de textes, notes, évaluations, appréciations), bloc Bulletins (date du conseil, appréciations et devoirs saisis), cahiers de textes à saisir, remplacements, agenda.
 - **Agenda complet** de l'établissement (conseils, réunions, portes ouvertes, vacances, fêtes).
 - **Pense-bête** dans les paramètres du professeur.

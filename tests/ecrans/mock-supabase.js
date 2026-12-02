@@ -452,6 +452,38 @@
   DB.parametres.push(...[['conservation_vie_scolaire_annees', 0], ['conservation_notes_annees', 0], ['conservation_competences_annees', 2], ['conservation_punitions_annees', 0], ['conservation_sanctions_annees', 2],
     ['conservation_incidents_annees', 0], ['conservation_observations_annees', 0], ['conservation_infirmerie_annees', 0], ['conservation_eleves_partis_mois', 12], ['conservation_journal_mois', 12]].map(([cle, valeur]) => ({ cle, valeur })));
 
+  // Étape 11 : accueil, agenda, planning, remplacements, services
+  Object.assign(DB, { agenda_evenements: [], absences_professeurs: [], reglages_utilisateur: [] });
+  const jourDe = iso => new Date(iso).toLocaleDateString('sv', { timeZone: 'Europe/Paris' });
+  const ctx = id => { const e = DB.enseignements.find(x => x.id === id); return { e, cl: DB.classes.find(c => c.id === e.classe_id), m: DB.matieres.find(x => x.id === e.matiere_id) }; };
+  const coursVue = c => { const x = ctx(c.enseignement_id); return { id: c.id, enseignement_id: x.e.id, classe_id: x.cl.id, classe: x.cl.nom, matiere: x.m.nom, groupe: null, debut: c.debut, fin: c.fin, salle: c.salle || null,
+    annule: !!c.annule, motif_annulation: c.motif_annulation || null, suite: c.suite_non_assure || null, remplacant: c.remplacant_id ? 'Julie Martin' : null, je_remplace: false, titulaire: null, appel: false, cahier: false }; };
+  Object.assign(RPC, {
+    mon_planning({ p_du, p_au }) { if (!p_du || !p_au || p_au < p_du) throw new Error('Période invalide.');
+      return DB.cours.filter(c => jourDe(c.debut) >= p_du && jourDe(c.debut) <= p_au).sort((a, b) => a.debut.localeCompare(b.debut)).map(coursVue); },
+    accueil_donnees() {
+      const bulletins = DB.enseignements.slice(0, 2).map(e => { const x = ctx(e.id); const ev = DB.agenda_evenements.find(a => a.type === 'conseil' && a.classe_id === e.classe_id);
+        return { enseignement_id: e.id, classe_id: e.classe_id, classe: x.cl.nom, matiere: x.m.nom, groupe: null, statut: 'ouvert', appreciations: 3, attendues: 8, evaluations: DB.evaluations.filter(v => v.enseignement_id === e.id).length, conseil: ev ? ev.debut : null }; });
+      const cahiers = DB.cours.filter(c => !c.annule).slice(0, 3).map(c => { const v = coursVue(c); return { id: c.id, enseignement_id: v.enseignement_id, classe_id: v.classe_id, debut: c.debut, fin: c.fin, classe: v.classe, matiere: v.matiere, groupe: null }; });
+      return { periode: { id: DB.periodes[0].id, libelle: 'Trimestre 1', debut: '2026-09-01', fin: '2026-11-30' }, semaine: 'A', bulletins,
+        cahiers: { total: cahiers.length, liste: cahiers },
+        remplacements: DB.cours.filter(c => c.remplacant_id).map(c => { const v = coursVue(c); return { id: c.id, debut: c.debut, fin: c.fin, classe: v.classe, matiere: v.matiere, etat: 'remplace', autre: 'Julie Martin' }; }),
+        agenda: DB.agenda_evenements.map(e => ({ id: e.id, titre: e.titre, type: e.type, debut: e.debut, fin: e.fin, journee_entiere: e.journee_entiere, lieu: e.lieu, classe: (DB.classes.find(c => c.id === e.classe_id) || {}).nom || null })),
+        fermetures: DB.fermetures.map(f => ({ debut: f.debut, fin: f.fin, motif: f.motif })) }; },
+    remplacements_a_traiter({ p_du, p_au }) {
+      const l = DB.cours.filter(c => jourDe(c.debut) >= p_du && jourDe(c.debut) <= p_au && (c.remplacant_id || c.suite_non_assure || c.absent_test)).map(c => { const v = coursVue(c);
+        return { ...v, professeur_id: 'p1', professeur: 'Karim Benali', nature: c.absent_test ? 'formation' : null, etat: c.remplacant_id ? 'remplace' : c.suite_non_assure ? 'non_assure' : c.annule ? 'annule' : 'a_pourvoir',
+          remplacant_id: c.remplacant_id || null, suite: c.suite_non_assure || null, note_suite: c.note_suite || null }; });
+      return { cours: l, bilan: [{ id: 'p2', nom: 'Julie Martin', remplacements: DB.cours.filter(c => c.remplacant_id === 'p2').length, minutes: 55, cours_manques: 0, non_assures: 0 }] }; },
+    profs_disponibles() { return [{ id: 'p2', nom: 'Martin', prenom: 'Julie', remplacements: 1, minutes: 55 }, { id: 'p1', nom: 'Benali', prenom: 'Karim', remplacements: 3, minutes: 165 }]; },
+    declarer_suite_cours({ p_cours, p_suite, p_note }) { const c = DB.cours.find(x => x.id === p_cours);
+      if (p_suite === null) { c.suite_non_assure = null; c.note_suite = null; if (/^Cours non assuré/.test(c.motif_annulation || '')) { c.annule = false; c.motif_annulation = null; } return null; }
+      if (c.remplacant_id) throw new Error('Ce cours a un remplaçant : retirez d’abord le remplacement.');
+      Object.assign(c, { suite_non_assure: p_suite, note_suite: p_note, annule: true, motif_annulation: 'Cours non assuré (' + p_suite + ')' }); return null; },
+    services_professeurs() { return [{ id: 'p1', nom: 'Karim Benali', heures_hebdo: 6, enseignements: DB.enseignements.slice(0, 2).map(e => { const x = ctx(e.id);
+      return { id: e.id, classe: x.cl.nom, matiere: x.m.nom, groupe: null, heures_hebdo: 3, sous_matieres: DB.sous_matieres.filter(s => s.enseignement_id === e.id).map(s => ({ libelle: s.libelle, coefficient: s.coefficient })), evaluations: { 1: DB.evaluations.filter(v => v.enseignement_id === e.id).length, 2: 0 } }; }),
+      cours: { prevus_min: 6600, faits_min: 3300, annules_min: 55, remplaces_min: 110, assures_min: 55 } }]; } });
+
   const client = {
     auth, functions: fonctions,
     from: t => new Q(t),
