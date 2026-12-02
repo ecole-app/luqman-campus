@@ -926,9 +926,9 @@ await clic('#ac-ics'); await w(600);
 ok('iCal : le bouton télécharge le planning de la semaine', await page.evaluate(() => /BEGIN:VCALENDAR/.test(window.__ics || '') && (window.__ics.match(/BEGIN:VEVENT/g) || []).length >= 6) && /Fichier téléchargé/.test(await texte()), await texte());
 await clic('#ac-perso'); await w(200);
 // Semaine suivante / cette semaine
-await clic('#ac-suiv'); await w(500);
-ok('semaine suivante : pas de cours, bouton « Cette semaine »', /Aucun cours cette semaine/.test(await texte()) && !!(await page.$('#ac-cette')));
-await clic('#ac-cette'); await w(500);
+await clic('#ac-suiv'); await page.waitForFunction(() => /Aucun cours cette semaine/.test(document.querySelector('#vue').innerText), { timeout: 8000 }).catch(() => {});
+ok('semaine suivante : pas de cours, bouton « Cette semaine »', /Aucun cours cette semaine/.test(await texte()) && !!(await page.$('#ac-cette')), (await texte()).replace(/\n/g, ' | ').slice(0, 600));
+await clic('#ac-cette'); await page.waitForFunction(() => document.querySelectorAll('.ac-c').length >= 6, { timeout: 8000 }).catch(() => {});
 ok('retour à la semaine en cours', (await page.$$('.ac-c')).length >= 6);
 
 // Agenda (CPE / direction écrivent)
