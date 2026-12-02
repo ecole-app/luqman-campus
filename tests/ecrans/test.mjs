@@ -35,7 +35,7 @@ const onglet = async k => { await clic(`#nav [data-k="${k}"]`); await w(300); };
 await page.goto(BASE, { waitUntil: 'networkidle0' });
 await w(500);
 const onglets = await page.$$eval('#nav button', b => b.map(x => x.dataset.k));
-ok('tous les onglets sont là', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'pedagogie'].every(k => onglets.includes(k)), onglets.join(','));
+ok('tous les onglets sont là', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'pedagogie', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
 
 // --- Appel en ligne ---
 await clic('#v-fictifs'); await w(300);
@@ -735,9 +735,74 @@ ok('écran projeté : lien inconnu → message clair', await proj.evaluate(() =>
 ok('écran projeté : aucune erreur JavaScript', errProj.length === 0, errProj.join(' | '));
 await proj.close();
 
+// --- Étape 9 : rubriques de l'appel (compteur, hors ligne), punition et exclusion depuis l'appel, récapitulatifs, carnet ---
+await onglet('appel'); await page.evaluate(() => { __LC.V.ouvert = null; __LC.V.edit = null; __LC.V.pret_appel = false; dessiner(); }); await w(400);
+const c9 = (await page.$$eval('[data-ouvrir]', b => b.map(x => x.dataset.ouvrir)))[5];
+await clic(`[data-ouvrir="${c9}"]`); await w(400);
+await clic('[data-rub]'); await w(200);
+ok('étape 9 : panneau des rubriques (9 rubriques, punition, exclusion)', (await page.$$('[data-rubt]')).length === 9 && !!(await page.$('[data-pmode="excl"]')));
+const e9 = await page.$eval('[data-rub]', b => b.dataset.rub);
+const rubs9 = await page.$$eval('[data-rubt]', b => b.map(x => ({ id: x.dataset.rubt, t: x.textContent })));
+await clic(`[data-rubt="${rubs9[0].id}"]`); await w(300);
+ok('rubrique posée : enregistrée et compteur affiché à côté de l’élève (1/3)', (await page.evaluate(() => __DB.saisies_rubriques.length)) === 1 && /Oubli de matériel 1\/3/.test(await texte()), await texte());
+await page.evaluate((c, e, r) => { for (let i = 0; i < 2; i++) __DB.saisies_rubriques.push({ id: crypto.randomUUID(), cours_id: 'ancien' + i, eleve_id: e, rubrique_id: r, jour: '2026-12-01' }); }, c9, e9, rubs9[0].id);
+await page.evaluate(() => { __LC.V.pret_appel = false; }); await clic('#v-retour'); await clic(`[data-ouvrir="${c9}"]`); await w(400);
+ok('seuil atteint : compteur en rouge (3/3)', await page.$$eval('.cpt.seuil', b => b.some(x => /Oubli de matériel 3\/3/.test(x.textContent))));
+await clic('[data-rub]'); await page.setOfflineMode(true); await w(200);
+await clic(`[data-rubt="${rubs9[5].id}"]`); await w(300);
+const f9 = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_file') || '[]'));
+ok('hors ligne : la rubrique part dans la file d’attente et s’affiche (⏳)', f9.length === 1 && f9[0].t === 'rub' && f9[0].actif === true && /Encouragement 1 ⏳/.test(await texte()), JSON.stringify(f9));
+await page.setOfflineMode(false); await w(2600);
+ok('retour du réseau : la rubrique est envoyée', (await page.evaluate(() => ({ f: JSON.parse(localStorage.getItem('lc_file') || '[]').length, n: __DB.saisies_rubriques.filter(x => x.cours_id && !x.cours_id.startsWith('ancien')).length }))).f === 0
+  && (await page.evaluate(() => __DB.saisies_rubriques.filter(x => x.cours_id && !x.cours_id.startsWith('ancien')).length)) === 2);
+await page.evaluate(() => { __LC.V.edit = null; dessiner(); }); await w(200);
+await clic('[data-rub]'); await clic('[data-pmode="pun"]');
+await page.type('#v-ptype', 'Devoir supplémentaire'); await page.type('#v-pmotif', 'Exercices non faits'); await clic('#v-ok-pun'); await w(300);
+ok('punition donnée depuis l’appel (rattachée au cours)', (await page.evaluate(c => __DB.punitions.filter(p => p.cours_id === c && !p.exclusion_cours).length, c9)) === 1 && /Devoir supplémentaire/.test(await texte()));
+await clic('[data-rub]'); await clic('[data-pmode="excl"]'); await page.type('#v-xmotif', 'Bruit'); await clic('#v-ok-excl'); await w(300);
+ok('exclusion sans rapport écrit suffisant refusée', /au moins 10 caractères/.test(await texte()));
+await clic('[data-rub]'); await clic('[data-pmode="excl"]'); await page.type('#v-xmotif', 'Insultes envers un camarade, refus de se calmer'); await clic('#v-ok-excl'); await w(300);
+ok('exclusion enregistrée et affichée dans l’appel', /Exclu du cours à/.test(await texte()) && (await page.evaluate(() => __DB.punitions.filter(p => p.exclusion_cours).length)) === 1);
+await page.screenshot({ path: CAP('9-appel-rubriques.png') });
+await clic('#v-retour');
+await onglet('suivi');
+ok('suivi du jour : exclusions de cours listées', /Exclusions de cours du jour[\s\S]*Insultes envers un camarade/.test(await texte()) && !!(await page.$('[data-accueil]')));
+await clic('[data-accueil]'); await w(300);
+ok('arrivée de l’élève exclu notée', /Arrivé à/.test(await texte()) && (await page.evaluate(() => __DB.punitions.find(p => p.exclusion_cours).statut)) === 'faite');
+await onglet('recap'); await w(300);
+ok('récapitulatif des absences : tableau et repère légal', /Récapitulatif des absences/.test(await texte()) && /L\. 131-8/.test(await texte()) && (await page.$$('table.recap tr')).length > 1, (await texte()).slice(0, 300));
+await page.$eval('#r-nj', c => c.click()); await w(200);
+const nj9 = await page.$$eval('table.recap tr', t => t.length - 1);
+ok('filtre « non justifiées »', nj9 >= 0 && nj9 < (await page.evaluate(() => __LC.R.abs.length)));
+await clic('#r-csv'); await w(200); ok('export du récapitulatif', /ligne\(s\) exportée/.test(await texte()));
+await page.$eval('#r-nj', c => c.click()); await clic('[data-suivi]'); await page.type('#r-comm', 'Appel à la mère'); await clic('#r-suivi-ok'); await w(300);
+ok('action de suivi enregistrée et reprise dans le récapitulatif', /Famille contactée/.test(await texte()) && (await page.evaluate(() => __DB.suivis_absenteisme.length)) === 1);
+await clic('[data-rsub="rubriques"]'); await w(300);
+ok('récapitulatif des rubriques : seuil en rouge', /Récapitulatif des rubriques/.test(await texte()) && (await page.$$('table.recap .tag.err')).length >= 1);
+await clic('[data-rsub="reglages"]'); await w(300);
+await page.type('#rn-lib', 'Bavardages'); await page.type('#rn-seuil', '5'); await clic('#rn-ok'); await w(300);
+ok('réglages : nouvelle rubrique ajoutée', (await page.evaluate(() => __DB.rubriques_appel.some(r => r.libelle === 'Bavardages' && r.seuil === 5))));
+await page.type('#rn-lib', ' bavardages'); await clic('#rn-ok'); await w(300); ok('réglages : doublon refusé', /existe déjà/.test(await texte()));
+await page.$eval('#rp-depuis', i => { i.value = '2026-11-15'; }); await page.select('#rp-mode', 'complete'); await clic('#rp-ok'); await w(300);
+ok('réglages : date de départ du compteur et mode de comptage enregistrés', await page.evaluate(() => __DB.parametres.find(p => p.cle === 'rubriques_compteur_depuis').valeur === '2026-11-15' && __DB.parametres.find(p => p.cle === 'absences_demi_journee_mode').valeur === 'complete'));
+const eS = await page.evaluate(() => __DB.suivis_absenteisme[0].eleve_id), clS = await page.evaluate(id => __DB.eleves.find(e => e.id === id).classe_id, eS);
+await onglet('carnet'); await w(300);
+await page.select('#k-dest', 'classe:' + clS); await page.type('#k-objet', 'Sortie au musée'); await page.type('#k-texte', 'Jeudi, prévoir un pique-nique.'); await clic('#k-ok'); await w(300);
+ok('carnet : message à toute la classe copié pour chaque élève', (await page.evaluate(() => __DB.carnet_messages.length)) === 8 && /Sortie au musée/.test(await texte()));
+await clic('#k-ok'); ok('carnet : message incomplet refusé', /Choisis l’élève ou la classe/.test(await texte()));
+await page.evaluate(id => window.LCVS.ouvrirFiche(id), eS); await w(600);
+ok('fiche élève : rubriques, carnet et suivi de l’absentéisme', /Rubriques, encouragements et valorisations/.test(await texte()) && /Sortie au musée/.test(await texte()) && /Suivi de l’absentéisme[\s\S]*Appel à la mère/.test(await texte()), (await texte()).slice(-600));
+await page.select('#fr-rub', await page.$eval('#fr-rub option:last-child', o => o.value)); await page.type('#fr-comm', 'Aide un camarade'); await clic('#fr-ok'); await w(300);
+ok('fiche élève : valorisation hors cours', (await page.evaluate(() => __DB.saisies_rubriques.some(x => !x.cours_id && x.commentaire === 'Aide un camarade'))));
+ok('fiche élève : boutons « Non justifiée » et liste des motifs légitimes', !!(await page.$('#f-nonjustifier')) && (await page.$$eval('#lc-motifs option', o => o.length)) === 6);
+await page.screenshot({ path: CAP('9-fiche.png'), fullPage: true });
+await onglet('tdb'); await w(300);
+ok('tableau de bord : punitions par type et élèves qui cumulent', /Punitions et sanctions par type[\s\S]*Exclusion ponctuelle de cours/.test(await texte()) && /Élèves qui cumulent/.test(await texte()));
+await page.evaluate(() => { __DB.parametres.find(p => p.cle === 'absences_demi_journee_mode').valeur = 'un_cours'; __DB.parametres.find(p => p.cle === 'rubriques_compteur_depuis').valeur = null; });
+
 // --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
 await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';
-  const CH = ['nom', 'prenom', 'titre', 'texte', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison'];
+  const CH = ['nom', 'prenom', 'titre', 'texte', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison', 'objet'];
   Object.values(__DB).forEach(t => Array.isArray(t) && t.forEach(r => { if (r && typeof r === 'object') CH.forEach(k => { if (typeof r[k] === 'string') r[k] += P; }); }));
   __DB.fiches.forEach(f => (f.documents = [{ titre: 'Doc' + P, url: 'javascript:window.__xss++' }]));
   __LC.N.pret = false; });

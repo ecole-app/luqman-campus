@@ -4,7 +4,7 @@ Réglables dans l'appli (onglet **Données (RGPD)**). « Années » = années sc
 
 | Données | Proposition | Repère |
 |---|---|---|
-| Absences, retards, sorties, téléphones, retenues, suivi « vu / fait » | année en cours (0) | Téléservice « vie scolaire » de l'Éducation nationale : données conservées pendant l'année scolaire (arrêté du 16-7-2015, art. 5, NOR MENE1517259A). CNIL, délibération 2012-184 (dispense n° 11, art. 4) : absences, notes et sanctions pas au-delà de l'année d'enregistrement. |
+| Absences, retards, sorties, téléphones, retenues, suivi « vu / fait », rubriques de l'appel, suivi de l'absentéisme, carnet de correspondance | année en cours (0) | Téléservice « vie scolaire » de l'Éducation nationale : données conservées pendant l'année scolaire (arrêté du 16-7-2015, art. 5, NOR MENE1517259A). CNIL, délibération 2012-184 (dispense n° 11, art. 4) : absences, notes et sanctions pas au-delà de l'année d'enregistrement. |
 | Notes, appréciations, bulletins, conseils de classe | année en cours (0) | Même repère CNIL. Les bulletins de fin d'année vont au **dossier scolaire** (archivé hors de l'appli). |
 | Compétences (acquis du socle) | 2 années de plus | CNIL 2012-184 : les acquis du livret de compétences peuvent être gardés jusqu'à la fin du cycle (le cycle 4 dure 3 ans : 5e, 4e, 3e). |
 | Punitions | année en cours (0) | Les punitions ne vont pas au dossier de l'élève. |

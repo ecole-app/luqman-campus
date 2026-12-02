@@ -10,7 +10,7 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 1. Suivi de l'assiduité : appel, absences, retards, sorties, justificatifs, dépôt des téléphones.
 2. Discipline : punitions, sanctions, incidents, retenues.
 3. Évaluation : notes, compétences du socle, appréciations, bulletins, conseils de classe, bilans de fin de cycle.
-4. Vie scolaire : passages à l'infirmerie, observations, emploi du temps, cahier de textes, progressions.
+4. Vie scolaire : passages à l'infirmerie, observations, rubriques de l'appel (oublis, travail non fait, valorisations), exclusions ponctuelles de cours, suivi de l'absentéisme (actions menées auprès des familles), carnet de correspondance, emploi du temps, cahier de textes, progressions.
 5. Gestion des comptes du personnel et sécurité (connexion, double authentification, journal d'audit).
 
 ## Bases légales (proposition)
