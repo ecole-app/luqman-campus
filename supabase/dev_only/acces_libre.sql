@@ -141,5 +141,12 @@ grant select, insert, update, delete on public.agenda_evenements, public.absence
 grant execute on function public.est_moi(uuid), public.mon_planning(date, date), public.accueil_donnees(), public.remplacements_a_traiter(date, date),
   public.profs_disponibles(uuid), public.declarer_suite_cours(uuid, text, text), public.services_professeurs(uuid) to anon;
 
+-- ---- Étape 12 : rendus, visas, ressources, banque de QCM ----
+grant select on public.rendus_devoirs, public.visas_cahier to anon;
+grant select, insert, update, delete on public.ressources_pedagogiques, public.qcm_banque, public.qcm_questions to anon;
+grant execute on function public.definir_rendu(uuid, text), public.marquer_rendu(uuid, uuid, text), public.rendus_cours(uuid), public.travaux_a_rendre(date, date),
+  public.viser_cahier(uuid, text, text, date, text), public.retirer_visa(uuid), public.etat_visas(), public.copier_qcm(uuid),
+  public.peut_voir_rendus(uuid), public.qcm_lisible(uuid), public.qcm_modifiable(uuid), public.eleve_a_enseignement(uuid) to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

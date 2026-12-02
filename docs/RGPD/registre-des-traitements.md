@@ -11,7 +11,8 @@ Article 30 du RGPD. Brouillon préparé à partir de ce que fait l'appli ; les c
 2. Discipline : punitions, sanctions, incidents, retenues.
 3. Évaluation : notes, compétences du socle, appréciations, bulletins, relevés de notes, parcours éducatifs et engagements de l'élève, anciens bulletins (PDF des années précédentes), conseils de classe, bilans de fin de cycle.
 4. Vie scolaire : passages à l'infirmerie, observations, rubriques de l'appel (oublis, travail non fait, valorisations), exclusions ponctuelles de cours, suivi de l'absentéisme (actions menées auprès des familles), carnet de correspondance, emploi du temps, agenda de l'établissement, absences et remplacements des professeurs (nature de l'absence, sans motif), services des professeurs (heures, sous-matières), cahier de textes, progressions.
-5. Gestion des comptes du personnel et sécurité (connexion, double authentification, journal d'audit).
+5. Outils pédagogiques : mode de rendu et suivi des rendus de devoirs (par élève), visas du cahier de textes, ressources en liens, banque de QCM (sans donnée d'élève).
+6. Gestion des comptes du personnel et sécurité (connexion, double authentification, journal d'audit).
 
 ## Bases légales (proposition)
 - Contrat de scolarisation avec les familles (art. 6.1.b) pour l'évaluation et le suivi scolaire.

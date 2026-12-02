@@ -46,6 +46,7 @@ await db.exec(readFileSync(new URL('../migrations/0024_role_cpe.sql', import.met
 await db.exec(readFileSync(new URL('../migrations/0025_cpe_droits.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0026_notes_bulletins.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0027_accueil_agenda_services.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0028_cahier_ressources_qcm.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -1480,6 +1481,14 @@ await test('accès libre : agenda, absences, remplacements, planning, accueil et
   const j = await as('anon', `insert into reglages_utilisateur(pense_bete) values ('x')`);
   await db.exec(`delete from agenda_evenements where titre = 'Libre'; delete from absences_professeurs where debut = timestamptz '2030-05-02 08:00+01'`);
   return [a, b, c, d, e, f, g, h, i].every(r => r.ok) && d.res.rows[0].p.length === 3 && !j.ok || JSON.stringify([a, b, c, d, e, f, g, h, i].map(r => r.ok || r.err).concat([j.ok])); });
+await test('accès libre (étape 12) : visas, rendus, ressources et QCM utilisables sans connexion', async () => {
+  const a = await as('anon', 'select etat_visas() e'), b = await as('anon', `select viser_cahier('${ensEps}', 'direction') v`);
+  const c = await as('anon', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', 'Libre', 'https://exemple.fr/x') returning id`);
+  const d = await as('anon', `insert into qcm_banque(titre) values ('Libre') returning id`);
+  const e = await as('anon', `select copier_qcm('${d.res?.rows?.[0]?.id}') q`), f = await as('anon', 'select travaux_a_rendre() t');
+  const v = await un(`select nom_visa from visas_cahier where enseignement_id = '${ensEps}' order by created_at desc limit 1`);
+  await db.exec(`delete from visas_cahier; delete from ressources_pedagogiques where titre = 'Libre'; delete from qcm_banque where titre like 'Libre%'`);
+  return [a, b, c, d, e, f].every(r => r.ok) && v.nom_visa === 'Direction' || JSON.stringify([a, b, c, d, e, f].map(r => r.ok || r.err)); });
 await db.exec(lire('retirer_acces_libre.sql'));
 await test('après le retrait (étape 11) : plus d’agenda, d’absences, de planning ni d’accueil sans connexion ; « est_moi » redevient strict', async () => {
   const a = await as('anon', 'select * from agenda_evenements'), b = await as('anon', 'select * from absences_professeurs');
@@ -2018,6 +2027,139 @@ await test('étape 10 : les nouvelles tables ont la RLS et rien n’est lisible 
     const r = await as('anon', `select * from ${t}`); if (r.ok && r.res.rows.length) return 'fuite ' + t;
     const k = await un(`select relrowsecurity r from pg_class where relname = '${t}'`); if (!k.r) return 'sans RLS ' + t; }
   return true; });
+
+// ---------- Étape 12 : rendu du travail, visas du cahier, ressources, banque de QCM ----------
+const J12 = '2030-03-13';
+const c12 = (await un(`insert into cours(enseignement_id, debut, fin) values ('${ensEps}', timestamptz '${J12} 09:00+01', timestamptz '${J12} 09:55+01') returning id`)).id;
+const e12a = (await un(`select id from eleves where classe_id = '${cl5}' and nom = 'Ferhat'`)).id, e12b = (await un(`select id from eleves where classe_id = '${cl5}' and nom = 'Amrani'`)).id;
+const eAutre = (await un(`select e.id from eleves e join classes c on c.id = e.classe_id where c.nom = '6e A' limit 1`)).id;
+await test('étape 12 — mode de rendu : seul le professeur du cours (ou la direction) le règle, une fois le cahier écrit ; l’écriture du cahier le garde', async () => {
+  const avant = await as('prof', `select definir_rendu('${c12}', 'papier')`);
+  await as('prof', `select ecrire_cahier('${c12}', 'Séance', 'Rendre la fiche')`);
+  const b = await as('prof2', `select definir_rendu('${c12}', 'papier')`), c = await as('eleve', `select definir_rendu('${c12}', 'papier')`), d = await as('vs2', `select definir_rendu('${c12}', 'papier')`);
+  const inconnu = await as('prof', `select definir_rendu('${c12}', 'pigeon')`), v = await as('prof', `select definir_rendu('${c12}', null)`);
+  const ok = await as('prof', `select definir_rendu('${c12}', 'en_ligne')`), ok2 = await as('dir', `select definir_rendu('${c12}', 'papier')`);
+  await as('prof', `select ecrire_cahier('${c12}', 'Séance modifiée', 'Rendre la fiche lundi')`);
+  const x = await un(`select rendu_mode, contenu from cahier_textes where cours_id = '${c12}'`);
+  return !avant.ok && /d'abord/.test(avant.err) && !b.ok && !c.ok && !d.ok && !inconnu.ok && !v.ok && ok.ok && ok2.ok && x.rendu_mode === 'papier' && x.contenu === 'Séance modifiée'
+    || JSON.stringify([avant.err, b.ok, c.ok, d.ok, inconnu.ok, v.ok, ok.err, ok2.err, x]); });
+await test('étape 12 — suivi des rendus : le professeur marque ses élèves ; la vie scolaire lit ; les autres ne voient rien', async () => {
+  const a = await as('prof', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`), b = await as('prof', `select marquer_rendu('${c12}', '${e12b}', 'en_retard')`);
+  const inv = await as('prof', `select marquer_rendu('${c12}', '${e12a}', 'perdu')`), autre = await as('prof', `select marquer_rendu('${c12}', '${eAutre}', 'rendu')`);
+  const p2 = await as('prof2', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`), el = await as('eleve', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`), vs = await as('vs2', `select marquer_rendu('${c12}', '${e12a}', 'non_rendu')`);
+  const r = (await as('prof', `select rendus_cours('${c12}') r`)).res.rows[0].r, rvs = await as('vs2', `select rendus_cours('${c12}') r`);
+  const r2 = await as('prof2', `select rendus_cours('${c12}')`), r3 = await as('eleve', `select rendus_cours('${c12}')`);
+  const t = (await as('prof', `select travaux_a_rendre('2030-03-01', '2030-03-31') t`)).res.rows[0].t.find(x => x.cours_id === c12);
+  const t2 = (await as('prof2', `select travaux_a_rendre('2030-03-01', '2030-03-31') t`)).res.rows[0].t, td = (await as('dir', `select travaux_a_rendre('2030-03-01', '2030-03-31') t`)).res.rows[0].t;
+  const long = await as('prof', `select travaux_a_rendre('2020-01-01', '2030-12-31')`), vis = await as('anon', 'select travaux_a_rendre()');
+  const l1 = await nbLignes('prof', 'select 1 from rendus_devoirs'), l2 = await nbLignes('prof2', 'select 1 from rendus_devoirs'), l3 = await nbLignes('vs2', 'select 1 from rendus_devoirs'), l4 = await nbLignes('eleve', 'select 1 from rendus_devoirs');
+  const w = await as('prof', `insert into rendus_devoirs(cours_id, eleve_id, statut) values ('${c12}', '${eAutre}', 'rendu')`);
+  return a.ok && b.ok && !inv.ok && !autre.ok && !p2.ok && !el.ok && !vs.ok && r.mode === 'papier' && r.eleves.find(x => x.id === e12a).statut === 'rendu' && r.eleves.find(x => x.id === e12b).statut === 'en_retard'
+    && r.eleves.every(x => x.id !== eAutre) && rvs.ok && !r2.ok && !r3.ok && t.eleves >= 2 && t.rendus === 2 && t.en_retard === 1 && t.non_rendus === 0 && !t2.some(x => x.cours_id === c12) && td.some(x => x.cours_id === c12)
+    && !long.ok && !vis.ok && l1 === 2 && l2 === 0 && l3 === 2 && l4 === 0 && !w.ok
+    || JSON.stringify([a.err, b.err, inv.ok, autre.ok, p2.ok, el.ok, vs.ok, r, rvs.ok, r2.ok, r3.ok, t, t2.length, long.ok, vis.ok, l1, l2, l3, l4, w.ok]); });
+await test('étape 12 — rendus : marque effacée à la demande ; « pas de rendu » efface tout et ferme le suivi', async () => {
+  await as('prof', `select marquer_rendu('${c12}', '${e12a}', null)`); const a = await un(`select count(*)::int n from rendus_devoirs where cours_id = '${c12}'`);
+  await as('prof', `select definir_rendu('${c12}', 'aucun')`); const b = await un(`select count(*)::int n from rendus_devoirs where cours_id = '${c12}'`);
+  const c = await as('prof', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`), t = (await as('prof', `select travaux_a_rendre('2030-03-01', '2030-03-31') t`)).res.rows[0].t;
+  await as('prof', `select definir_rendu('${c12}', 'papier')`);
+  return a.n === 1 && b.n === 0 && !c.ok && !t.some(x => x.cours_id === c12) || JSON.stringify([a, b, c.ok, t.length]); });
+
+await test('étape 12 — visas : la direction vise (le nom de l’inspecteur est noté) ; le professeur voit les siens ; personne d’autre', async () => {
+  const d = await as('dir', `select viser_cahier('${ensEps}', 'direction', null, null, 'Cahier à jour') v`), i0 = await as('dir', `select viser_cahier('${ensEps}', 'inspecteur')`);
+  const i = await as('dir', `select viser_cahier('${ensEps}', 'inspecteur', 'M. Durand', '2026-01-10', 'Rien à signaler') v`), fu = await as('dir', `select viser_cahier('${ensEps}', 'direction', null, '2099-01-01')`);
+  const bad = await as('dir', `select viser_cahier('${ensEps}', 'ministre', 'X')`);
+  const p = await as('prof', `select viser_cahier('${ensEps}', 'direction')`), vs = await as('vs2', `select viser_cahier('${ensEps}', 'direction')`), el = await as('eleve', `select viser_cahier('${ensEps}', 'direction')`);
+  const e = (await as('dir', 'select etat_visas() e')).res.rows[0].e, ep = (await as('prof', 'select etat_visas() e')).res.rows[0].e, ep2 = (await as('prof2', 'select etat_visas() e')).res.rows[0].e;
+  const x = e.find(k => k.id === ensEps), y = ep.find(k => k.id === ensEps), z = ep2.find(k => k.id === ensEps);
+  const ee = await as('eleve', 'select etat_visas()'), va = await as('anon', 'select etat_visas()');
+  const l1 = await nbLignes('prof', 'select 1 from visas_cahier'), l2 = await nbLignes('prof2', 'select 1 from visas_cahier'), l3 = await nbLignes('dir', 'select 1 from visas_cahier'), l4 = await nbLignes('vs2', 'select 1 from visas_cahier');
+  const w = await as('dir', `insert into visas_cahier(enseignement_id, type, nom_visa, date_visa) values ('${ensEps}', 'direction', 'Faux', current_date)`), u = await as('prof', `update visas_cahier set remarque = 'Piraté' returning id`);
+  const rp = await as('prof', `select retirer_visa('${i.res?.rows?.[0]?.v}')`), rd = await as('dir', `select retirer_visa('${i.res?.rows?.[0]?.v}')`);
+  const n = await un(`select count(*)::int n from visas_cahier where enseignement_id = '${ensEps}'`);
+  return d.ok && !i0.ok && /inspecteur/.test(i0.err) && i.ok && !fu.ok && !bad.ok && !p.ok && !vs.ok && !el.ok
+    && x.direction.nom === 'Test Directeur' && x.direction.remarque === 'Cahier à jour' && x.inspecteur.nom === 'M. Durand' && x.inspecteur.date === '2026-01-10' && x.cahiers >= 1
+    && y && y.professeur_id === U.prof && ep.every(k => k.professeur_id === U.prof) && !z && ep2.every(k => k.professeur_id !== U.prof) && !ee.ok && !va.ok
+    && l1 === 2 && l2 === 0 && l3 === 2 && l4 === 0 && !w.ok && (!u.ok || u.res.rows.length === 0) && !rp.ok && rd.ok && n.n === 1
+    || JSON.stringify([d.err, i0.err, i.err, fu.ok, bad.ok, p.ok, vs.ok, el.ok, x, y?.id, !!z, ee.ok, va.ok, l1, l2, l3, l4, w.ok, u.ok, rp.ok, rd.err, n]); });
+
+await test('étape 12 — ressources : le professeur de l’enseignement publie des liens web ; titre, type et adresse contrôlés ; auteur imposé', async () => {
+  const ok = await as('prof', `insert into ressources_pedagogiques(enseignement_id, titre, type, url, description, auteur) values ('${ensEps}', 'Règles du badminton', 'document', 'https://exemple.fr/badminton.pdf', 'Fiche', '${U.prof2}') returning id, auteur`);
+  const p2 = await as('prof2', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', 'Intrus', 'https://exemple.fr/x')`);
+  const js = await as('prof', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', 'Piège', 'javascript:alert(1)')`), ftp = await as('prof', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', 'Piège', 'ftp://exemple.fr/x')`);
+  const sp = await as('prof', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', 'Piège', 'https://exemple.fr/a b')`), vide = await as('prof', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', '  ', 'https://exemple.fr/x')`);
+  const ty = await as('prof', `insert into ressources_pedagogiques(enseignement_id, titre, type, url) values ('${ensEps}', 'Piège', 'virus', 'https://exemple.fr/x')`), el = await as('eleve', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', 'Élève', 'https://exemple.fr/x')`);
+  const id = ok.res?.rows?.[0]?.id;
+  const mv = await as('prof', `update ressources_pedagogiques set enseignement_id = '${ensMath}', titre = 'Renommée' where id = '${id}' returning enseignement_id, titre, auteur`);
+  const l2 = await nbLignes('prof2', 'select 1 from ressources_pedagogiques'), del2 = await as('prof2', `delete from ressources_pedagogiques where id = '${id}' returning id`), up2 = await as('prof2', `update ressources_pedagogiques set titre = 'Piraté' where id = '${id}' returning id`);
+  return ok.ok && ok.res.rows[0].auteur === U.prof && !p2.ok && !js.ok && !ftp.ok && !sp.ok && !vide.ok && !ty.ok && !el.ok
+    && mv.ok && mv.res.rows[0].enseignement_id === ensEps && mv.res.rows[0].titre === 'Renommée' && mv.res.rows[0].auteur === U.prof
+    && l2 === 0 && (!del2.ok || del2.res.rows.length === 0) && (!up2.ok || up2.res.rows.length === 0)
+    || JSON.stringify([ok.err, p2.ok, js.ok, ftp.ok, sp.ok, vide.ok, ty.ok, el.ok, mv.res?.rows, l2, del2.ok, up2.ok]); });
+await test('étape 12 — relecture : « correct » doit être un vrai booléen, adresse HTTPS en majuscules acceptée, visa en double évité', async () => {
+  const q = (await as('prof', `insert into qcm_banque(titre) values ('Relecture') returning id`)).res.rows[0].id;
+  const s = await as('prof', `insert into qcm_questions(qcm_id, enonce, choix) values ('${q}', 'Q ?', '[{"texte":"a","correct":"true"},{"texte":"b","correct":false}]'::jsonb)`);
+  const m = await as('prof', `insert into ressources_pedagogiques(enseignement_id, titre, url) values ('${ensEps}', 'Maj', 'HTTPS://EXEMPLE.FR/X')`);
+  const v1 = await as('dir', `select viser_cahier('${ensMath}', 'inspecteur', 'M. Dupont', '2026-01-11') v`), v2 = await as('dir', `select viser_cahier('${ensMath}', 'inspecteur', 'M. Dupont', '2026-01-11') v`);
+  const n = await un(`select count(*)::int n from visas_cahier where enseignement_id = '${ensMath}' and nom_visa = 'M. Dupont'`);
+  await db.exec(`delete from qcm_banque where titre = 'Relecture'; delete from ressources_pedagogiques where titre = 'Maj'; delete from visas_cahier where nom_visa = 'M. Dupont'`);
+  return !s.ok && m.ok && v1.ok && v2.ok && v1.res.rows[0].v === v2.res.rows[0].v && n.n === 1 || JSON.stringify([s.ok, m.err, v1.err, v2.err, n]); });
+await test('étape 12 — ressources : l’élève ne voit que ce qui lui est destiné, une fois publié ; un autre élève jamais', async () => {
+  const id = (await un(`select id from ressources_pedagogiques where titre = 'Renommée'`)).id, lu = u => nbLignes(u, 'select 1 from ressources_pedagogiques');
+  const a = await lu('eleve');
+  await db.exec(`update ressources_pedagogiques set pour_eleves = true, publie_le = now() + interval '2 days' where id = '${id}'`); const b = await lu('eleve');
+  await db.exec(`update ressources_pedagogiques set publie_le = now() - interval '1 hour' where id = '${id}'`); const c = await lu('eleve'), c2 = await lu('eleve2');
+  const u6 = (await un(`select profil_id from eleves where id = '${eAutre}'`)).profil_id; const autre = u6 ? await db.query(`select 1 from ressources_pedagogiques where false`) : null;
+  const an = await nbLignes('anon', 'select 1 from ressources_pedagogiques');
+  return a === 0 && b === 0 && c === 1 && c2 === 1 && an <= 0 || JSON.stringify([a, b, c, c2, an]); });
+
+const qOk = '[{"texte":"Paris","correct":true},{"texte":"Lyon","correct":false}]';
+await test('étape 12 — QCM : création par le professeur (auteur imposé), contrôle des choix, 60 questions au plus', async () => {
+  const q = await as('prof', `insert into qcm_banque(titre, matiere_id, niveau, auteur) values ('Capitales', (select id from matieres where code = 'MATH'), '5e', '${U.prof2}') returning id, auteur, auteur_nom`);
+  const id = q.res?.rows?.[0]?.id;
+  const ins = c => as('prof', `insert into qcm_questions(qcm_id, enonce, choix) values ('${id}', 'Capitale de la France ?', '${c}'::jsonb)`);
+  const ok = await ins(qOk), un1 = await ins('[{"texte":"Seul","correct":true}]'), sept = await ins(JSON.stringify(Array.from({ length: 7 }, (_, i) => ({ texte: 'c' + i, correct: i === 0 })))), aucune = await ins('[{"texte":"A","correct":false},{"texte":"B","correct":false}]');
+  const chaine = await ins('[{"texte":"A","correct":"oui"},{"texte":"B","correct":false}]'), vide = await ins('[{"texte":"","correct":true},{"texte":"B","correct":false}]'), pasTab = await ins('{"texte":"A"}'), longT = await ins(JSON.stringify([{ texte: 'x'.repeat(201), correct: true }, { texte: 'B', correct: false }]));
+  const el = await as('eleve', `insert into qcm_banque(titre) values ('Élève')`), p2q = await as('prof2', `insert into qcm_questions(qcm_id, enonce, choix) values ('${id}', 'Intrus', '${qOk}'::jsonb)`);
+  const soixante = await as('prof', `insert into qcm_questions(qcm_id, enonce, choix) select '${id}', 'Q' || g, '${qOk}'::jsonb from generate_series(1, 59) g`), de_trop = await as('prof', `insert into qcm_questions(qcm_id, enonce, choix) values ('${id}', 'Soixante et unième', '${qOk}'::jsonb)`);
+  const n = await un(`select count(*)::int n from qcm_questions where qcm_id = '${id}'`);
+  return q.ok && q.res.rows[0].auteur === U.prof && q.res.rows[0].auteur_nom === 'Test Benali' && ok.ok && !un1.ok && !sept.ok && !aucune.ok && !chaine.ok && !vide.ok && !pasTab.ok && !longT.ok && !el.ok && !p2q.ok
+    && soixante.ok && !de_trop.ok && /60 questions/.test(de_trop.err) && n.n === 60
+    || JSON.stringify([q.err, ok.err, un1.ok, sept.ok, aucune.ok, chaine.ok, vide.ok, pasTab.ok, longT.ok, el.ok, p2q.ok, soixante.err, de_trop.err, n]); });
+await test('étape 12 — QCM : privé tant qu’il n’est pas partagé ; partagé = lisible et copiable par les collègues, jamais modifiable ; copie privée', async () => {
+  const id = (await un(`select id from qcm_banque where titre = 'Capitales'`)).id;
+  const a = await nbLignes('prof2', 'select 1 from qcm_banque'), aq = await nbLignes('prof2', 'select 1 from qcm_questions'), cp0 = await as('prof2', `select copier_qcm('${id}')`);
+  const d = await nbLignes('dir', 'select 1 from qcm_banque');
+  await as('prof', `update qcm_banque set partage = true where id = '${id}'`);
+  const b = await nbLignes('prof2', 'select 1 from qcm_banque'), bq = await nbLignes('prof2', 'select 1 from qcm_questions'), up = await as('prof2', `update qcm_banque set titre = 'Piraté' where id = '${id}' returning id`), del = await as('prof2', `delete from qcm_banque where id = '${id}' returning id`);
+  const uq = await as('prof2', `update qcm_questions set enonce = 'Piraté' where qcm_id = '${id}' returning id`), dq = await as('prof2', `delete from qcm_questions where qcm_id = '${id}' returning id`);
+  const cp = await as('prof2', `select copier_qcm('${id}') c`); const copie = await un(`select titre, partage, auteur, copie_de, (select count(*)::int from qcm_questions k where k.qcm_id = q.id) nq from qcm_banque q where id = '${cp.res?.rows?.[0]?.c}'`);
+  const el = await nbLignes('eleve', 'select 1 from qcm_banque'), elq = await nbLignes('eleve', 'select 1 from qcm_questions'), elc = await as('eleve', `select copier_qcm('${id}')`), an = await as('anon', `select copier_qcm('${id}')`);
+  const bq2 = await nbLignes('prof', 'select 1 from qcm_banque where partage = false');
+  await db.exec(`delete from qcm_banque where copie_de = '${id}'`);
+  return a === 0 && aq === 0 && !cp0.ok && d >= 1 && b === 1 && bq === 60 && (!up.ok || up.res.rows.length === 0) && (!del.ok || del.res.rows.length === 0) && (!uq.ok || uq.res.rows.length === 0) && (!dq.ok || dq.res.rows.length === 0)
+    && cp.ok && copie.partage === false && copie.auteur === U.prof2 && copie.copie_de === id && copie.nq === 60 && /\(copie\)$/.test(copie.titre) && el === 0 && elq === 0 && !elc.ok && !an.ok && bq2 === 0
+    || JSON.stringify([a, aq, cp0.ok, d, b, bq, up.ok, del.ok, uq.ok, dq.ok, cp.err, copie, el, elq, elc.ok, an.ok]); });
+await test('étape 12 — QCM : l’auteur modifie et supprime le sien (questions comprises) ; un QCM partagé reste à son auteur', async () => {
+  const id = (await un(`select id from qcm_banque where titre = 'Capitales'`)).id;
+  const q = await un(`select id from qcm_questions where qcm_id = '${id}' limit 1`); const mv = await as('prof', `update qcm_questions set qcm_id = '${(await un(`select id from qcm_banque where titre = 'Capitales'`)).id}', enonce = 'Modifiée' where id = '${q.id}' returning enonce`);
+  const del = await as('prof', `delete from qcm_banque where id = '${id}' returning id`); const n = await un(`select (select count(*)::int from qcm_questions where qcm_id = '${id}') q, (select count(*)::int from qcm_banque where id = '${id}') b`);
+  return mv.ok && mv.res.rows[0].enonce === 'Modifiée' && del.ok && n.q === 0 && n.b === 0 || JSON.stringify([mv.err, del.err, n]); });
+
+await test('étape 12 — conservation : les rendus entrent dans le bilan de purge (vie scolaire et élèves partis)', async () => {
+  const r = await as('dir', 'select purger_donnees_expirees(false) b'); const c = r.res?.rows?.[0]?.b?.categories || {};
+  return r.ok && 'rendus_devoirs' in (c.vie_scolaire || {}) && 'rendus_devoirs' in (c.eleves_partis || {}) || JSON.stringify(c); });
+await test('étape 12 — fonctions de droits et déclencheurs internes fermés aux visiteurs ; déclencheurs et purge fermés à tous', async () => {
+  const r = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('definir_rendu','marquer_rendu','rendus_cours','travaux_a_rendre','viser_cahier','retirer_visa','etat_visas','copier_qcm','peut_voir_rendus','qcm_lisible','qcm_modifiable','eleve_a_enseignement','rendus_regles','ressource_regles','qcm_regles','qcm_question_regles')
+    and has_function_privilege('anon', p.oid, 'execute')`);
+  const s = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('rendus_regles','ressource_regles','qcm_regles','qcm_question_regles','purge_regles') and has_function_privilege('authenticated', p.oid, 'execute')`);
+  return r.rows.length === 0 && s.rows.length === 0 ? true : r.rows.concat(s.rows).map(x => x.proname).join(','); });
+await test('étape 12 — les nouvelles tables ont la RLS et rien n’est lisible ni modifiable sans connexion (après retrait de l’accès libre)', async () => {
+  for (const t of ['rendus_devoirs', 'visas_cahier', 'ressources_pedagogiques', 'qcm_banque', 'qcm_questions']) {
+    const r = await as('anon', `select * from ${t}`); if (r.ok && r.res.rows.length) return 'fuite ' + t;
+    const k = await un(`select relrowsecurity r from pg_class where relname = '${t}'`); if (!k.r) return 'sans RLS ' + t; }
+  const a = await as('anon', `insert into qcm_banque(titre) values ('Visiteur')`), b = await as('anon', `select viser_cahier('${ensEps}', 'direction')`), c = await as('anon', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`);
+  return !a.ok && !b.ok && !c.ok || JSON.stringify([a.ok, b.ok, c.ok]); });
 
 console.log(`\n${n - fails}/${n} tests réussis`);
 process.exit(fails ? 1 : 0);

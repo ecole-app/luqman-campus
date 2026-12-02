@@ -35,7 +35,7 @@ const onglet = async k => { await clic(`#nav [data-k="${k}"]`); await w(300); };
 await page.goto(BASE, { waitUntil: 'networkidle0' });
 await w(500);
 const onglets = await page.$$eval('#nav button', b => b.map(x => x.dataset.k));
-ok('tous les onglets sont là', ['accueil', 'appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'agenda', 'planning', 'remplacements', 'services', 'pedagogie', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
+ok('tous les onglets sont là', ['accueil', 'appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'agenda', 'planning', 'remplacements', 'services', 'pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
 
 ok('accueil : c’est la première page', /Emploi du temps/.test(await texte()) && /Cahiers de textes à remplir/.test(await texte()), await texte());
 await onglet('appel'); await w(300);
@@ -997,6 +997,63 @@ await onglet('services'); await w(500);
 ok('services : volume horaire, sous-services et devoirs par période', /Karim Benali/.test(await texte()) && /6 h \/ semaine/.test(await texte()) && /Devoirs T1/i.test(await texte()) && /110 min|1 h 50/.test(await texte()) && /110 min|1 h 50/.test(await texte()));
 }
 
+// --- Étape 12 : travaux à rendre, ressources, banque de QCM, visas ---
+{
+  const sel = async (q, v) => { await page.$eval(q, (e, v) => { e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, v); await w(350); };
+  const rens = async (q, v) => page.$eval(q, (e, v) => { e.value = v; }, v);
+  // ressources
+  await onglet('ressources');
+  await clic('#rs-nouveau'); await rens('#rs-titre', 'Sujet de brevet'); await rens('#rs-url', 'javascript:alert(1)'); await clic('#rs-ok');
+  ok('ressources : un lien « javascript: » est refusé', /http:\/\/ ou https:\/\//.test(await texte()) && (await page.evaluate(() => __DB.ressources_pedagogiques.length)) === 0, await texte());
+  ok('ressources : le titre saisi n’est pas perdu après l’erreur', await page.$eval('#rs-titre', e => e.value) === 'Sujet de brevet');
+  await rens('#rs-url', 'https://exemple.test/sujet.pdf'); await rens('#rs-type', 'sujet'); await clic('#rs-ok'); await w(300);
+  ok('ressources : un lien https est enregistré et affiché', /Sujet de brevet/.test(await texte()) && (await page.evaluate(() => __DB.ressources_pedagogiques.length)) === 1, await texte());
+  ok('ressources : le lien s’ouvre dans un nouvel onglet sans fuite', await page.$eval('#vue a[href^="https://exemple.test"]', a => a.target === '_blank' && /noopener/.test(a.rel)));
+  await clic('[data-rs-suppr]'); await clic('[data-rs-suppr]'); await w(300);
+  ok('ressources : suppression en deux clics', (await page.evaluate(() => __DB.ressources_pedagogiques.length)) === 0);
+  // QCM
+  await onglet('qcm');
+  await clic('#q-nouveau'); await rens('#qn-titre', 'Les lancers'); await clic('#qn-ok'); await w(400);
+  ok('qcm : un QCM est créé et ouvert', /Les lancers/.test(await texte()) && (await page.evaluate(() => __DB.qcm_banque.length)) === 1, await texte());
+  await clic('#q-nouvelle'); await rens('#q-enonce', 'Combien de pas après le dribble ?'); await rens('#q-choix', 'un\ndeux\ntrois'); await clic('#q-ok');
+  ok('qcm : une question sans bonne réponse est refusée sans effacer la saisie', /étoile/.test(await texte()) && await page.$eval('#q-enonce', e => e.value) === 'Combien de pas après le dribble ?', await texte());
+  await rens('#q-choix', 'un\n* deux\ntrois'); await clic('#q-ok'); await w(300);
+  ok('qcm : la question est enregistrée, la bonne réponse est repérée', (await page.evaluate(() => __DB.qcm_questions.length)) === 1 && /deux ✓/.test(await texte()), await texte());
+  ok('qcm : boutons d’impression avec et sans corrigé', await page.evaluate(() => !!document.querySelector('#q-imprimer') && !!document.querySelector('#q-imprimer-c')));
+  const html = await page.evaluate(() => { const q = __DB.qcm_banque[0], ks = __DB.qcm_questions; return { sans: __LC.pedagogie2 ? '' : window.LCVS.pedagogie2Outils.htmlQcm(q, ks, false), avec: window.LCVS.pedagogie2Outils.htmlQcm(q, ks, true) }; });
+  ok('qcm : la version élève ne montre pas les bonnes réponses, le corrigé si', !/☑/.test(html.sans) && /☑ B\. deux/.test(html.avec), html.avec.slice(0, 300));
+  await clic('#qb-partage'); await clic('#qb-ok'); await w(300);
+  ok('qcm : partage enregistré', await page.evaluate(() => __DB.qcm_banque[0].partage === true));
+  await clic('#q-retour'); await w(300);
+  // rendus : un cours avec un cahier de textes
+  await page.evaluate(() => { const c = __DB.cours.find(x => !x.annule); __DB.cahier_textes.push({ id: 'ct-e12', cours_id: c.id, contenu: 'Séance', devoirs: 'Exercice 3 à rendre', devoirs_pour: null, rendu_mode: 'aucun', visible_a: new Date().toISOString() }); __LC.P12.R2.ens = c.enseignement_id; window.__c12 = c.id; });
+  await onglet('rendus');
+  ok('rendus : aucun travail à rendre au départ', /Aucun travail à rendre/.test(await texte()), await texte());
+  await sel('[data-r2-regle]', 'papier');
+  ok('rendus : le mode « copie papier » est enregistré', await page.evaluate(() => __DB.cahier_textes.find(t => t.id === 'ct-e12').rendu_mode === 'papier'));
+  ok('rendus : le travail apparaît dans la liste', /Exercice 3 à rendre/.test(await texte()) && /0 \/ \d+ rendus/.test(await texte()), await texte());
+  await clic('[data-r2-suivre]'); await w(300);
+  await sel('[data-r2-el]', 'rendu');
+  ok('rendus : un élève est marqué « rendu »', (await page.evaluate(() => __DB.rendus_devoirs.length)) === 1 && /1 \/ \d+ rendus/.test(await texte()), await texte());
+  await clic('#r2-tous'); await w(300);
+  ok('rendus : « tous rendus » marque les élèves restants', await page.evaluate(() => __DB.rendus_devoirs.length === window.__DB.eleves.filter(e => e.classe_id === __DB.enseignements.find(x => x.id === __DB.cours.find(c => c.id === window.__c12).enseignement_id).classe_id).length));
+  await sel('#r2-mode', 'en_ligne');
+  ok('rendus : le mode en ligne annonce que le dépôt viendra plus tard', /espace élèves/.test(await texte()));
+  await sel('#r2-mode', 'aucun');
+  ok('rendus : effacer les marques demande une confirmation', (await page.evaluate(() => __DB.rendus_devoirs.length)) > 0 && /effacées/.test(await texte()), await texte());
+  await sel('#r2-mode', 'aucun');
+  ok('rendus : passer à « rien à rendre » efface les marques', (await page.evaluate(() => __DB.rendus_devoirs.length)) === 0);
+  // visas
+  await onglet('visas');
+  await clic('[data-vi-viser][data-type="direction"]'); await clic('#vi-ok'); await w(300);
+  ok('visas : le visa de la direction est enregistré', (await page.evaluate(() => __DB.visas_cahier.filter(v => v.type === 'direction').length)) === 1 && /Direction Test/.test(await texte()), await texte());
+  await clic('[data-vi-viser][data-type="inspecteur"]'); await clic('#vi-ok');
+  ok('visas : le nom de l’inspecteur est obligatoire', /nom de l’inspecteur/.test(await texte()) && (await page.evaluate(() => __DB.visas_cahier.length)) === 1, await texte());
+  await rens('#vi-nom', 'M. Durand'); await clic('#vi-ok'); await w(300);
+  ok('visas : le visa de l’inspecteur est noté', /M\. Durand/.test(await texte()));
+  await clic('[data-vi-retirer]'); await clic('[data-vi-retirer]'); await w(300);
+  ok('visas : retrait en deux clics', (await page.evaluate(() => __DB.visas_cahier.length)) === 1);
+}
 // --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
 await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';
   const CH = ['nom', 'prenom', 'titre', 'texte', 'intitule', 'detail', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison', 'objet'];
