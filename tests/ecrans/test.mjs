@@ -796,6 +796,13 @@ await page.select('#fr-rub', await page.$eval('#fr-rub option:last-child', o => 
 ok('fiche élève : valorisation hors cours', (await page.evaluate(() => __DB.saisies_rubriques.some(x => !x.cours_id && x.commentaire === 'Aide un camarade'))));
 ok('fiche élève : boutons « Non justifiée » et liste des motifs légitimes', !!(await page.$('#f-nonjustifier')) && (await page.$$eval('#lc-motifs option', o => o.length)) === 6);
 await page.screenshot({ path: CAP('9-fiche.png'), fullPage: true });
+// Assistant d'éducation : ni alerte légale, ni suivis d'absentéisme, ni « non justifiée » (le CPE et la direction les ont).
+await page.evaluate(() => { __LC.R.droits.cpe = false; });
+await onglet('recap'); await clic('[data-rsub="absences"]'); await w(300);
+ok('assistant d’éducation : récapitulatif des absences sans alerte légale ni suivi', /Récapitulatif des absences/.test(await texte()) && !/L\. 131-8/.test(await texte()) && !(await page.$('[data-suivi]')) && !/Dernière action/.test(await texte()) && (await page.$$('table.recap tr')).length > 1);
+await page.evaluate(id => window.LCVS.ouvrirFiche(id), eS); await w(600);
+ok('assistant d’éducation : fiche sans « Non justifiée » ni suivi de l’absentéisme', !(await page.$('#f-nonjustifier')) && !!(await page.$('#f-justifier')) && !/Suivi de l’absentéisme/.test(await texte()));
+await page.evaluate(() => { __LC.R.droits.cpe = true; });
 await onglet('tdb'); await w(300);
 ok('tableau de bord : punitions par type et élèves qui cumulent', /Punitions et sanctions par type[\s\S]*Exclusion ponctuelle de cours/.test(await texte()) && /Élèves qui cumulent/.test(await texte()));
 await page.evaluate(() => { __DB.parametres.find(p => p.cle === 'absences_demi_journee_mode').valeur = 'un_cours'; __DB.parametres.find(p => p.cle === 'rubriques_compteur_depuis').valeur = null; });

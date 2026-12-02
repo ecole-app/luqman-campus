@@ -42,6 +42,8 @@ await db.exec(readFileSync(new URL('../migrations/0020_pedagogie_complements.sql
 await db.exec(readFileSync(new URL('../migrations/0021_audit_securite.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0022_connexion_securisee.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0023_vie_scolaire_reprise_pronote.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0024_role_cpe.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0025_cpe_droits.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -154,8 +156,8 @@ await test('réimporter le même fichier est refusé (doublons)', async () => {
   return r.res.rows[0].r.importes === 0 && (await compte()) === avant; });
 
 // ---------- Étape 2 : vie scolaire du quotidien ----------
-U.prof2 = '00000000-0000-0000-0000-000000000007'; U.vs2 = '00000000-0000-0000-0000-000000000008';
-for (const [k, n, r] of [['prof2', 'Autre', 'professeur'], ['vs2', 'Vie', 'vie_scolaire']]) {
+U.prof2 = '00000000-0000-0000-0000-000000000007'; U.vs2 = '00000000-0000-0000-0000-000000000008'; U.cpe = '00000000-0000-0000-0000-00000000000a';
+for (const [k, n, r] of [['prof2', 'Autre', 'professeur'], ['vs2', 'Vie', 'vie_scolaire'], ['cpe', 'Conseiller', 'cpe']]) {
   await db.exec(`insert into auth.users values ('${U[k]}'); insert into profils(id,nom,prenom) values ('${U[k]}','${n}','Test');
     insert into user_roles(user_id,role) values ('${U[k]}','${r}')`);
 }
@@ -1313,12 +1315,14 @@ await test('accès libre : rubriques, exclusion, récapitulatifs et carnet utili
   await db.exec(`update rubriques_appel set seuil = 3 where libelle='Oubli de matériel'; delete from saisies_rubriques; delete from carnet_messages; delete from suivis_absenteisme; delete from punitions where exclusion_cours`);
   return a.ok && a.res.rows[0].r === true && b.ok && b.res.rows.length === 1 && x.ok && y.ok && d.ok && e.ok && f.ok && g.ok && h.ok && i.ok && j.ok && j.res.rows[0].d.admin === true && k.ok && k.res.rows.length === 1
     || JSON.stringify([a, b, x, y, d, e, f, g, h, i, j, k].map(r => r && (r.ok || r.err))); });
+await test('accès libre : est_cpe vrai sans connexion (mode test)', async () => { const r = await as('anon', 'select est_cpe() r'); return r.ok && r.res.rows[0].r === true; });
 await db.exec(lire('retirer_acces_libre.sql'));
 await test('après le retrait : plus de rubriques, de récapitulatifs, d’exclusion ni de carnet sans connexion', async () => {
   const a = await as('anon', 'select * from rubriques_appel'); const b = await as('anon', 'select * from carnet_messages'); const c = await as('anon', `select * from recap_absences(current_date - 30, current_date)`);
   const d = await as('anon', `select * from compteurs_rubriques(array['${adam}']::uuid[])`); const e = await as('anon', `select mes_droits_vie_scolaire()`);
   const f = await as('anon', 'select * from suivis_absenteisme');
   return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && !c.ok && !d.ok && !e.ok && (!f.ok || f.res.rows.length === 0); });
+await test('après le retrait : est_cpe fermé sans connexion, et le rôle CPE fonctionne de nouveau', async () => { const r = await as('anon', 'select est_cpe() r'); const c = await as('cpe', 'select est_cpe() r, est_personnel() p'); return !r.ok && c.ok && c.res.rows[0].r === true && c.res.rows[0].p === true; });
 await test('après le retrait : réglages fermés sans connexion', async () => { const r = await as('anon', 'select * from parametres'); return !r.ok || r.res.rows.length === 0; });
 await test('après le retrait : plus de suivi, de fichiers ni de devoirs sans connexion', async () => {
   const a = await as('anon', `select * from suivi_cahier`); const b = await as('anon', `select * from fiches_fichiers`); const c = await as('anon', `select devoirs_semaine(current_date, current_date + 3)`);
@@ -1540,10 +1544,10 @@ await db.exec(`begin; select set_config('lc.heure_client', ((select debut from c
   update presences set statut='retard' where cours_id='${R6}' and eleve_id='${adam}'; commit;`);
 for (const c of [R8, R9, R14]) await as('vs2', `update presences set statut='absent' where cours_id='${c}' and eleve_id='${adam}'`);
 await as('vs2', `select justifier_absences(array(select id from presences where cours_id='${R14}' and eleve_id='${adam}'), true, 'Maladie de l''élève', true)`);
-await as('vs2', `select justifier_absences(array(select id from presences where cours_id='${R8}' and eleve_id='${adam}'), false, 'Motif non recevable', false)`);
+await as('cpe', `select justifier_absences(array(select id from presences where cours_id='${R8}' and eleve_id='${adam}'), false, 'Motif non recevable', false)`);
 const recap = async (u, extra = '') => as(u, `select * from recap_absences('2026-10-05', '2026-10-06'${extra})`);
 await test('récap absences : demi-journées (brutes, non justifiées, non réglées), heures, retards en minutes, taux', async () => {
-  const r = await recap('vs2'); const a = r.res?.rows?.find(x => x.eleve_id === adam), s2 = r.res?.rows?.find(x => x.eleve_id === sarah);
+  const r = await recap('cpe'); const a = r.res?.rows?.find(x => x.eleve_id === adam), s2 = r.res?.rows?.find(x => x.eleve_id === sarah);
   return r.ok && a && a.cours_saisis === 5 && a.heures_absence === 3 && a.demi_journees === 2 && a.dj_non_justifiees === 1 && a.dj_non_reglees === 1
     && a.retards === 1 && a.retards_non_justifies === 1 && a.minutes_retard === 15 && Number(a.taux_absence) === 60 && a.max_dj_nj_mois === 1 && a.mois_max === '2026-10'
     && s2 && s2.demi_journees === 0 && s2.cours_saisis === 5 && s2.max_dj_nj_mois === 0 && s2.mois_max === null || JSON.stringify({ err: r.err, a, s2 }); });
@@ -1559,13 +1563,32 @@ await test('récap absences : professeur principal = sa classe ; autre professeu
   return a.ok && a.res.rows.length >= 2 && a.res.rows.every(x => pp.includes(x.classe_id)) && pp.includes(cl5) && b.ok && b.res.rows.length === 0 && !c.ok
     && d.ok && d.res.rows.length > 0 && d.res.rows.every(x => x.classe_id === cl6) || JSON.stringify({ a: a.res?.rows?.length, b: b.res?.rows, c: c.ok, d: d.res?.rows?.map(x => x.classe_id === cl6), lina }); });
 await test('récap absences : dates à l’envers refusées', async () => { const r = await as('vs2', `select * from recap_absences('2026-10-06', '2026-10-05')`); return !r.ok; });
-await test('suivi de l’absentéisme : réservé à la vie scolaire, dernier suivi repris dans le récapitulatif', async () => {
+await test('suivi de l’absentéisme : réservé au CPE et à la direction, dernier suivi repris dans le récapitulatif du CPE seulement', async () => {
   const a = await as('prof2', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'famille_contactee')`);
-  const b = await as('vs2', `insert into suivis_absenteisme(eleve_id, action, commentaire) values ('${adam}', 'famille_contactee', 'Appel à la mère') returning auteur_id`);
-  const c = await as('prof2', 'select * from suivis_absenteisme'); const d = await as('vs2', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'n_importe_quoi')`);
-  const r = await recap('prof2'); const x = r.res?.rows?.find(y => y.eleve_id === adam);
-  const e = await as('vs2', `delete from suivis_absenteisme returning id`);
-  return !a.ok && b.ok && b.res.rows[0].auteur_id === U.vs2 && (!c.ok || c.res.rows.length === 0) && !d.ok && x.dernier_suivi === 'famille_contactee' && (!e.ok || e.res.rows.length === 0); });
+  const a2 = await as('vs2', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'famille_contactee')`);
+  const b = await as('cpe', `insert into suivis_absenteisme(eleve_id, action, commentaire) values ('${adam}', 'famille_contactee', 'Appel à la mère') returning auteur_id`);
+  const c = await as('prof2', 'select * from suivis_absenteisme'); const c2 = await as('vs2', 'select * from suivis_absenteisme'); const d = await as('cpe', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'n_importe_quoi')`);
+  const r = await recap('cpe'); const x = r.res?.rows?.find(y => y.eleve_id === adam);
+  const rp = await recap('prof2'); const xp = rp.res?.rows?.find(y => y.eleve_id === adam); const rv = await recap('vs2'); const xv = rv.res?.rows?.find(y => y.eleve_id === adam);
+  const e = await as('cpe', `delete from suivis_absenteisme returning id`);
+  return !a.ok && !a2.ok && b.ok && b.res.rows[0].auteur_id === U.cpe && (!c.ok || c.res.rows.length === 0) && (!c2.ok || c2.res.rows.length === 0) && !d.ok
+    && x.dernier_suivi === 'famille_contactee' && xp.dernier_suivi === null && xv.dernier_suivi === null && (!e.ok || e.res.rows.length === 0); });
+await test('CPE : voit l’alerte légale ; assistant d’éducation et professeur principal voient les absences mais pas l’alerte', async () => {
+  const c = await recap('cpe'); const v = await recap('vs2'); const p = await recap('prof2'); const dd = await recap('dir');
+  const xc = c.res.rows.find(y => y.eleve_id === adam), xv = v.res.rows.find(y => y.eleve_id === adam), xp = p.res.rows.find(y => y.eleve_id === adam), xd = dd.res.rows.find(y => y.eleve_id === adam);
+  return xc.max_dj_nj_mois > 0 && xc.mois_max && xd.max_dj_nj_mois === xc.max_dj_nj_mois
+    && xv.max_dj_nj_mois === 0 && xv.mois_max === null && xp.max_dj_nj_mois === 0 && xp.mois_max === null
+    && xv.dj_non_justifiees === xc.dj_non_justifiees && xp.dj_non_justifiees === xc.dj_non_justifiees && xv.demi_journees === xc.demi_journees; });
+await test('CPE : déclarer une absence non justifiée réservé au CPE ; l’assistant peut justifier', async () => {
+  const pid = `array(select id from presences where cours_id='${R9}' and eleve_id='${adam}')`;
+  const a = await as('vs2', `select justifier_absences(${pid}, false, 'Refus', false)`); const b = await as('vs2', `select justifier_absences(${pid}, true, 'Maladie', true) n`);
+  const c = await as('cpe', `select justifier_absences(${pid}, false, 'Refus', false) n`);
+  return !a.ok && /CPE/.test(a.err) && b.ok && c.ok && c.res.rows[0].n >= 1; });
+await test('CPE : droits (cpe vrai pour CPE et direction, faux pour assistant et professeur) ; double authentification exigée', async () => {
+  const a = await as('cpe', 'select mes_droits_vie_scolaire() d'); const b = await as('vs2', 'select mes_droits_vie_scolaire() d'); const c = await as('dir', 'select mes_droits_vie_scolaire() d');
+  const d = await as('cpe', 'select est_cpe() r', 'aal1'); const e = await as('cpe', 'select mon_compte() m'); const f = await as('cpe', 'select est_personnel() r');
+  return a.res.rows[0].d.cpe === true && a.res.rows[0].d.vie_scolaire === true && b.res.rows[0].d.cpe === false && b.res.rows[0].d.vie_scolaire === true && c.res.rows[0].d.cpe === true
+    && d.res.rows[0].r === false && e.res.rows[0].m.double_auth_requise === true && f.res.rows[0].r === true; });
 await test('élèves à surveiller : toujours disponible, mêmes colonnes', async () => {
   const r = await as('vs2', 'select * from eleves_a_surveiller()'); return r.ok && r.res.fields.map(f => f.name).join() === 'eleve_id,retards_periode,demi_journees_mois,non_depots,motifs'; });
 await test('récap rubriques : par élève et rubrique ; « mes saisies » ; professeurs de la classe et principal oui, professeur sans lien non', async () => {
@@ -1595,7 +1618,7 @@ await test('droits de la personne connectée : principal (classes), direction (a
   const a = await as('prof2', 'select mes_droits_vie_scolaire() d'); const b = await as('dir', 'select mes_droits_vie_scolaire() d');
   return a.ok && a.res.rows[0].d.admin === false && a.res.rows[0].d.vie_scolaire === false && a.res.rows[0].d.classes_pp.includes(cl5) && b.ok && b.res.rows[0].d.admin === true; });
 await test('2FA : sans code, la vie scolaire ne peut plus noter l’arrivée d’un exclu ni lire le suivi', async () => {
-  const a = await as('vs2', `select * from suivis_absenteisme`, 'aal1'); const b = await as('vs2', `select accueillir_exclu('${EX1}')`, 'aal1');
+  const a = await as('cpe', `select * from suivis_absenteisme`, 'aal1'); const b = await as('vs2', `select accueillir_exclu('${EX1}')`, 'aal1');
   return (!a.ok || a.res.rows.length === 0) && !b.ok && /vie scolaire/.test(b.err); });
 await test('conservation : rubriques, suivis et carnet entrent dans le bilan de purge', async () => {
   const r = await as('dir', 'select purger_donnees_expirees(false) b'); const v = r.res?.rows?.[0]?.b?.categories?.vie_scolaire || {};
@@ -1612,11 +1635,12 @@ await test('relecture : un professeur sans lien avec la classe ne lit ni les sai
 await test('relecture : une saisie ne se détache pas de son cours (ni vers « hors cours »)', async () => {
   const id = (await un(`select id from saisies_rubriques where eleve_id='${adam}' and cours_id='${K1}' limit 1`)).id;
   const a = await as('prof', `update saisies_rubriques set cours_id = null where id='${id}'`); return !a.ok; });
-await test('relecture : le professeur ne modifie, n’annule ni ne détache son exclusion ; la vie scolaire peut l’annuler', async () => {
+await test('relecture : le professeur ne modifie, n’annule ni ne détache son exclusion ; l’assistant ne l’annule pas, le CPE oui', async () => {
   const a = await as('prof', `update punitions set statut='annulee' where id='${EX1}'`); const b = await as('prof', `update punitions set cours_id=null where id='${EX1}'`);
   const c = await as('prof', `update punitions set type='Devoir supplémentaire' where id='${EX1}'`);
-  const d = await as('vs2', `update punitions set statut='annulee' where id='${EX1}' returning statut`); await db.exec(`update punitions set statut='faite' where id='${EX1}'`);
-  return !a.ok && !b.ok && !c.ok && d.ok && d.res.rows[0].statut === 'annulee'; });
+  const d0 = await as('vs2', `update punitions set statut='annulee' where id='${EX1}'`);
+  const d = await as('cpe', `update punitions set statut='annulee' where id='${EX1}' returning statut`); await db.exec(`update punitions set statut='faite' where id='${EX1}'`);
+  return !a.ok && !b.ok && !c.ok && !d0.ok && /CPE/.test(d0.err) && d.ok && d.res.rows[0].statut === 'annulee'; });
 await test('relecture : exclusion et rubrique refusées sur un cours annulé ; exclusion refusée hors du jour du cours, rubrique au-delà de 7 jours', async () => {
   const KA = await nouveauCours('ens_prof', -20, `annule=true`); const KH = await nouveauCours('ens_prof', -2 * 24 * 60); const KV = await nouveauCours('ens_prof', -9 * 24 * 60);
   const a = await as('prof', `select exclure_de_cours('${KA}', '${sarah}', 'Cours annulé : refus attendu')`); const b = await as('prof', `select basculer_rubrique('${KA}', '${sarah}', '${RUB['Travail non fait']}', true)`);
@@ -1625,8 +1649,8 @@ await test('relecture : exclusion et rubrique refusées sur un cours annulé ; e
   await db.exec(`delete from saisies_rubriques where cours_id in ('${KH}', '${KV}')`);
   return !a.ok && !b.ok && !c.ok && d.ok && d.res.rows[0].r === true && !e.ok && f.ok || JSON.stringify([a.err, b.err, c.err, d.err, e.err, f.err]); });
 await test('relecture : un suivi d’absentéisme ne change pas d’élève ; une date de réglage impossible ne bloque pas les compteurs', async () => {
-  const i = await as('vs2', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'signalement') returning id`);
-  const a = await as('vs2', `update suivis_absenteisme set eleve_id='${sarah}' where id='${i.res.rows[0].id}'`);
+  const i = await as('cpe', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'signalement') returning id`);
+  const a = await as('cpe', `update suivis_absenteisme set eleve_id='${sarah}' where id='${i.res.rows[0].id}'`);
   await db.exec(`update parametres set valeur='"2026-13-45"' where cle='rubriques_compteur_depuis'`);
   const b = await as('prof', `select * from compteurs_rubriques(array['${sarah}']::uuid[])`);
   await db.exec(`update parametres set valeur='null' where cle='rubriques_compteur_depuis'`);

@@ -7,12 +7,12 @@
   const { V, LOAD, insererOnglet, aller } = window.LCVS;
   const APPLI = location.origin + location.pathname;
   const ADMIN = ['gestionnaire', 'administrateur', 'direction'];
-  const VS = [...ADMIN, 'vie_scolaire'];
+  const VS = [...ADMIN, 'cpe', 'vie_scolaire'];
   const PERSONNEL = [...VS, 'professeur', 'professeur_principal'];
   // Onglets réservés (les autres : tout le personnel). Liste à valider avec le directeur (point 42).
   const ROLES_ONGLET = { matieres: ADMIN, import: ADMIN, export: ADMIN, comptes: ADMIN, conservation: ADMIN,
     tel: VS, infirmerie: VS, tdb: VS, eleves: VS, classes: VS, groupes: VS, calendrier: VS };
-  const LIB_ROLE = { gestionnaire: 'Gestionnaire', administrateur: 'Administrateur', direction: 'Direction', vie_scolaire: 'Vie scolaire',
+  const LIB_ROLE = { gestionnaire: 'Gestionnaire', administrateur: 'Administrateur', direction: 'Direction', cpe: 'CPE', vie_scolaire: 'Assistant d’éducation (vie scolaire)',
     professeur: 'Professeur', professeur_principal: 'Professeur principal', eleve: 'Élève', parent: 'Parent' };
   const FILES = ['lc_file', 'lc_file_notes', 'lc_file_appr'];
   const A = { compte: null, minutes: 30, dernier: Date.now(), minuteur: null, comptes: null, invite: null, lien: null, bilan: null, roles: null, confirmerSortie: false };
@@ -236,7 +236,7 @@
     const { data, error } = await sb.rpc('liste_comptes');
     A.comptes = error ? { erreur: error.message } : data;
   }
-  const casesRoles = (prefixe, coches) => ['direction', 'administrateur', 'vie_scolaire', 'professeur', 'professeur_principal', ...(aRole(['gestionnaire']) && A.compte.roles.includes('gestionnaire') ? ['gestionnaire'] : [])]
+  const casesRoles = (prefixe, coches) => ['direction', 'administrateur', 'cpe', 'vie_scolaire', 'professeur', 'professeur_principal', ...(aRole(['gestionnaire']) && A.compte.roles.includes('gestionnaire') ? ['gestionnaire'] : [])]
     .map(r => `<label style="display:inline-flex;gap:4px;margin-right:10px"><input type="checkbox" data-${prefixe}="${r}" ${coches.includes(r) ? 'checked' : ''}> ${esc(LIB_ROLE[r])}</label>`).join('');
   function vueComptes() {
     if (!A.compte) return `<div class="carte"><h2>Comptes</h2><p class="doux">Connectez-vous avec un compte de la direction pour gérer les comptes.</p></div>`;
