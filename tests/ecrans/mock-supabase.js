@@ -30,6 +30,12 @@
     ['Encouragement', 'positif', null], ['Participation active', 'positif', null], ['Entraide', 'positif', null], ['Progrès', 'positif', null]].map(([libelle, sens, seuil], i) => ({ id: uid(), libelle, sens, seuil, ordre: i + 1, actif: true })),
     saisies_rubriques: [], suivis_absenteisme: [], carnet_messages: [] });
   DB.parametres.push({ cle: 'rubriques_compteur_depuis', valeur: null }, { cle: 'absences_demi_journees_seuil', valeur: 4 }, { cle: 'absences_demi_journees_alerte_forte', valeur: 10 }, { cle: 'absences_demi_journee_mode', valeur: 'un_cours' }, { cle: 'exclusion_delai_accueil_min', valeur: 10 });
+  // Étape 10 : sous-matières, relevé, parcours, engagements, anciens bulletins
+  Object.assign(DB, { sous_matieres: [], appreciations_releve: [], parcours_eleves: [], engagements_eleves: [], anciens_bulletins: [] });
+  DB.enseignements.forEach(e => { e.coef_meilleure = 1; e.coef_pire = 1; });
+  DB.parametres.push({ cle: 'moyenne_arrondi_pas', valeur: 0.01 }, { cle: 'moyenne_arrondi_mode', valeur: 'proche' }, { cle: 'moyenne_reference', valeur: 'groupe' }, { cle: 'releve_appreciation_longueur_max', valeur: 300 },
+    { cle: 'bulletin_afficher_parcours', valeur: true }, { cle: 'bulletin_afficher_engagements', valeur: true }, { cle: 'dictee_vocale_active', valeur: false },
+    { cle: 'engagements_types', valeur: ['Délégué de classe', 'Éco-délégué', 'Autre engagement'] });
   const jourP = () => new Date().toLocaleDateString('sv', { timeZone: 'Europe/Paris' });
   const HOOKS = { saisies_rubriques: o => { const r = DB.rubriques_appel.find(x => x.id === o.rubrique_id); if (!o.cours_id && r && r.sens === 'negatif' && DB.__droitsVS && !DB.__droitsVS.vie_scolaire) throw new Error('Hors d’un cours, seule la vie scolaire saisit une rubrique de ce type'); o.jour = jourP(); return o; },
     carnet_messages: o => { if (o.visible_famille === undefined) o.visible_famille = true; o.lu_famille_a = null; return o; },
@@ -37,7 +43,11 @@
     sequences: o => { o.statut = o.statut || 'brouillon'; o.competences = o.competences || []; o.created_at = now(); return o; },
     fiches: o => { o.documents = o.documents || []; o.partagee = !!o.partagee; o.auteur_nom = 'Prof test'; const e = DB.enseignements.find(x => x.id === o.enseignement_id); if (e) { o.matiere_id = e.matiere_id; o.niveau = DB.classes.find(c => c.id === e.classe_id).niveau; } return o; },
     programmes_officiels: o => { o.officiel = false; o.actif = true; return o; },
-    competences: o => { if (o.actif === undefined) o.actif = true; return o; }, evaluations: o => { const p = DB.periodes.find(x => o.date_eval >= x.debut && o.date_eval <= x.fin); if (!p) throw new Error('Aucune période ne couvre cette date'); o.periode_id = p.id; return o; } };
+    engagements_eleves: o => { if (DB.engagements_eleves.some(x => x.eleve_id === o.eleve_id && x.type === o.type)) throw new Error('duplicate key value violates unique constraint'); o.annee_id = o.annee_id || an.id; o.auteur_id = null; return o; },
+    parcours_eleves: o => { if (!['avenir', 'citoyen', 'sante', 'eac'].includes(o.parcours)) throw new Error('check'); o.auteur_id = null; return o; },
+    anciens_bulletins: o => { if (!String(o.contenu || '').startsWith('JVBER')) throw new Error('violates check constraint'); return o; },
+    sous_matieres: o => { if (DB.sous_matieres.some(x => x.id !== o.id && x.enseignement_id === o.enseignement_id && x.libelle === o.libelle)) throw new Error('duplicate key value violates unique constraint'); return o; },
+    competences: o => { if (o.actif === undefined) o.actif = true; return o; }, evaluations: o => { o.mode = o.mode || 'normal'; const p = DB.periodes.find(x => o.date_eval >= x.debut && o.date_eval <= x.fin); if (!p) throw new Error('Aucune période ne couvre cette date'); o.periode_id = p.id; return o; } };
   const HOOK_ = (t, o) => HOOKS[t] ? HOOKS[t](o) : o;
   window.__DB = DB; window.__appels_rpc = [];
   if (typeof window.__avantDB === 'function') window.__avantDB(DB);
@@ -78,8 +88,10 @@
     order(c, o) { this.ord = [c, o && o.ascending === false ? -1 : 1]; return this; }
     limit(n) { this.lim = n; return this; }
     maybeSingle() { this.single = true; return this; }
+    single() { this.single = true; return this; }
     insert(rows) { this.op = 'insert'; this.rows = [].concat(rows); return this; }
-    upsert(rows) { const T = DB[this.t]; [].concat(rows).forEach(r => { const k = 'eleve_id' in r && this.t === 'photos_eleves' ? 'eleve_id' : 'id'; const i = T.findIndex(x => x[k] === r[k]); if (i >= 0) T.splice(i, 1); }); return this.insert(rows); }
+    upsert(rows, o) { const T = DB[this.t]; const ks = o && o.onConflict ? o.onConflict.split(',') : null;
+      [].concat(rows).forEach(r => { const k = 'eleve_id' in r && this.t === 'photos_eleves' ? 'eleve_id' : 'id'; const i = ks ? T.findIndex(x => ks.every(c => x[c] === r[c])) : T.findIndex(x => x[k] === r[k]); if (i >= 0) T.splice(i, 1); }); return this.insert(rows); }
     update(v) { this.op = 'update'; this.vals = v; return this; }
     delete() { this.op = 'delete'; return this; }
     run() {
@@ -240,14 +252,25 @@
       const cl = DB.classes.find(c => c.id === p_classe), per = DB.periodes.find(p => p.id === p_periode), mm = calcMoy(p_classe, p_periode);
       const ens = DB.enseignements.filter(en => en.classe_id === p_classe).map(en => { const v = mm.filter(o => o.enseignement_id === en.id).map(o => o.moy);
         return { id: en.id, matiere: DB.matieres.find(m => m.id === en.matiere_id).nom, coefficient: en.coefficient, professeur: null, elements: (DB.elements_programme.find(x => x.enseignement_id === en.id && x.periode_id === p_periode) || {}).texte || null,
-          moyenne_classe: v.length ? r2(v.reduce((a, b) => a + b, 0) / v.length) : null, min: v.length ? r2(Math.min(...v)) : null, max: v.length ? r2(Math.max(...v)) : null }; }).sort((a, b) => a.matiere.localeCompare(b.matiere));
+          moyenne_classe: v.length ? r2(v.reduce((a, b) => a + b, 0) / v.length) : null, min: v.length ? r2(Math.min(...v)) : null, max: v.length ? r2(Math.max(...v)) : null,
+          sous_matieres: DB.sous_matieres.filter(x => x.enseignement_id === en.id).map(x => ({ id: x.id, libelle: x.libelle, coefficient: x.coefficient })) }; }).sort((a, b) => a.matiere.localeCompare(b.matiere));
       const gen = RPC.moyennes_generales({ p_classe, p_periode });
       const eleves = DB.eleves.filter(e => e.classe_id === p_classe && !e.deleted_at).sort((a, b) => (a.nom + a.prenom).localeCompare(b.nom + b.prenom)).map(e => { const g = gen.find(x => x.eleve_id === e.id) || {}, ag = DB.appreciations_generales.find(a => a.eleve_id === e.id && a.periode_id === p_periode) || {};
         const res = {}; ens.forEach(en => { const o = mm.find(x => x.eleve_id === e.id && x.enseignement_id === en.id); res[en.id] = { moyenne: o ? r2(o.moy) : null, nb: o ? o.nb : 0, appreciation: (DB.appreciations.find(a => a.eleve_id === e.id && a.enseignement_id === en.id && a.periode_id === p_periode) || {}).texte || null }; });
-        return { id: e.id, nom: e.nom, prenom: e.prenom, date_naissance: e.date_naissance, moyenne: g.moyenne ?? null, rang: g.rang ?? null, resultats: res, absences: { demi_journees: 1, non_justifiees: 0, retards: 2 }, generale: ag.texte || null, mention: ag.mention || null, competences: [] }; });
+        return { id: e.id, nom: e.nom, prenom: e.prenom, date_naissance: e.date_naissance, moyenne: g.moyenne ?? null, rang: g.rang ?? null, resultats: res, absences: { demi_journees: 1, non_justifiees: 0, retards: 2 }, generale: ag.texte || null, mention: ag.mention || null, competences: [],
+          parcours: DB.parcours_eleves.filter(x => x.eleve_id === e.id && x.periode_id === p_periode).map(x => ({ parcours: x.parcours, intitule: x.intitule, detail: x.detail || null })),
+          engagements: DB.engagements_eleves.filter(x => x.eleve_id === e.id).map(x => ({ type: x.type, detail: x.detail || null })) }; });
       const gm = gen.map(x => x.moyenne);
       return { etablissement: { nom: 'Collège Luqmân', adresse: 'Saint-Étienne' }, classe: { id: cl.id, nom: cl.nom, niveau: cl.niveau, prof_principal: null }, periode: { id: per.id, libelle: per.libelle, debut: per.debut, fin: per.fin, annee: '2026-2027' },
         statut: (DB.bulletins_periode.find(b => b.classe_id === p_classe && b.periode_id === p_periode) || {}).statut || 'ouvert', afficher_rang: true, moyenne_classe: gm.length ? r2(gm.reduce((a, b) => a + b, 0) / gm.length) : null, enseignements: ens, eleves }; },
+    regler_calcul_enseignement({ p_ens, p_meilleure, p_pire }) { if (!(p_meilleure > 0 && p_meilleure <= 5 && p_pire >= 0 && p_pire <= 5)) throw new Error('Coefficients invalides'); Object.assign(DB.enseignements.find(e => e.id === p_ens), { coef_meilleure: p_meilleure, coef_pire: p_pire }); return null; },
+    donnees_releve({ p_classe, p_periode }) {
+      if (DB.__droits && !DB.__droits.admin && !(DB.__droits.classes_pp || []).includes(p_classe)) throw new Error('Le relevé de notes est réservé au professeur principal et à la direction.');
+      const b = RPC.donnees_bulletins({ p_classe, p_periode }), evs = DB.evaluations.filter(ev => ev.periode_id === p_periode);
+      b.enseignements.forEach(en => { en.evaluations = evs.filter(ev => ev.enseignement_id === en.id).map(ev => ({ id: ev.id, titre: ev.titre, date: ev.date_eval, bareme: ev.bareme, coefficient: ev.coefficient, mode: ev.mode || 'normal', sous_matiere_id: ev.sous_matiere_id || null, moyenne_classe: null })); });
+      b.eleves.forEach(e => { e.notes = {}; DB.notes.filter(n => n.eleve_id === e.id && evs.some(v => v.id === n.evaluation_id)).forEach(n => { e.notes[n.evaluation_id] = { statut: n.statut, valeur: n.valeur }; });
+        Object.entries(e.resultats).forEach(([id, r]) => { r.appreciation = (DB.appreciations_releve.find(a => a.eleve_id === e.id && a.enseignement_id === id && a.periode_id === p_periode) || {}).texte || null; r.sous = {}; }); });
+      return b; },
     alertes_programmes() {
       return DB.enseignements.filter(e => !DB.sequences.some(s => s.enseignement_id === e.id)).map(e => ({ enseignement_id: e.id, classe: DB.classes.find(c => c.id === e.classe_id).nom, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, niveau: '', gravite: 'info', message: 'Pas encore de progression.' }));
     },

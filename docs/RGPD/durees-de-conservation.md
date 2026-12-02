@@ -5,7 +5,7 @@ Réglables dans l'appli (onglet **Données (RGPD)**). « Années » = années sc
 | Données | Proposition | Repère |
 |---|---|---|
 | Absences, retards, sorties, téléphones, retenues, suivi « vu / fait », rubriques de l'appel, suivi de l'absentéisme, carnet de correspondance | année en cours (0) | Téléservice « vie scolaire » de l'Éducation nationale : données conservées pendant l'année scolaire (arrêté du 16-7-2015, art. 5, NOR MENE1517259A). CNIL, délibération 2012-184 (dispense n° 11, art. 4) : absences, notes et sanctions pas au-delà de l'année d'enregistrement. |
-| Notes, appréciations, bulletins, conseils de classe | année en cours (0) | Même repère CNIL. Les bulletins de fin d'année vont au **dossier scolaire** (archivé hors de l'appli). |
+| Notes, appréciations (bulletin et relevé), parcours éducatifs, engagements, bulletins, conseils de classe | année en cours (0) | Même repère CNIL. Les bulletins de fin d'année vont au **dossier scolaire** (archivé hors de l'appli). |
 | Compétences (acquis du socle) | 2 années de plus | CNIL 2012-184 : les acquis du livret de compétences peuvent être gardés jusqu'à la fin du cycle (le cycle 4 dure 3 ans : 5e, 4e, 3e). |
 | Punitions | année en cours (0) | Les punitions ne vont pas au dossier de l'élève. |
 | Sanctions | 2 années de plus | Code de l'éducation, art. R. 511-13 : avertissement effacé à la fin de l'année, blâme et mesure de responsabilisation à la fin de l'année suivante, autres sanctions à la fin de la 2e année suivante (sauf exclusion définitive). Le registre des sanctions de l'établissement (10 ans) est tenu à part. |
@@ -20,4 +20,5 @@ Hors appli : le **dossier scolaire** de l'élève (papier ou numérique) se gard
 ## Points d'attention
 - La délibération CNIL 2012-184 est antérieure au RGPD (les dispenses n'ont plus de valeur juridique), mais reste le repère le plus précis pour les établissements scolaires. Le collège étant hors contrat, l'arrêté du téléservice ne s'impose pas à lui : ce sont des repères, à valider avec le DPD.
 - Le journal d'audit garde, pendant sa propre durée, une copie des lignes modifiées (par exemple un passage à l'infirmerie). C'est pourquoi sa durée est courte (12 mois), et la purge ne recopie pas dans le journal ce qu'elle efface.
-- La purge efface aussi les données des élèves partis (notes, absences, compétences…) : archiver avant.
+- La purge efface aussi les données des élèves partis (notes, absences, compétences, anciens bulletins importés…) : archiver avant.
+- Anciens bulletins (PDF importés des années précédentes) : gardés tant que l'élève est au collège, effacés avec ses données après son départ (durée « élèves partis »). Le contenu des PDF n'est pas recopié dans le journal d'audit.

@@ -64,6 +64,11 @@
   const notesDe = id => N.notes.filter(n => n.evaluation_id === id);
   const v20 = (v, bareme) => v / bareme * 20;
   const msgNotes = () => (S.message ? msg() : '');
+  // Étape 10 : façon de compter un devoir, sous-matières, pondération de la meilleure et de la plus mauvaise note.
+  const MODES = [['normal', 'Normal'], ['facultatif', 'Facultatif (compté s’il monte la moyenne)'], ['bonus', 'Bonus (points au-dessus de 10)'], ['malus', 'Malus (points sous 10)']];
+  const TAG_MODE = { facultatif: 'facultatif', bonus: 'bonus', malus: 'malus' };
+  const ensCourant = () => S.ens.find(x => x.id === N.ensId);
+  const nomSM = id => ((N.sousMat || []).find(x => x.id === id) || {}).libelle || '';
   const appeler = async (nom, args) => {
     const r = await sb.rpc(nom, args);
     return r.error ? { error: estReseau(r.error) ? 'Pas de connexion : rien n’a été enregistré.' : r.error.message } : r;
@@ -121,7 +126,7 @@
     if (N.pret) return;
     const [p, pr, c, en, dr] = await Promise.all([
       sb.from('periodes').select('id,numero,libelle,debut,fin,verrouillee,annees_scolaires!inner(active)').eq('annees_scolaires.active', true).order('numero'),
-      sb.from('parametres').select('cle,valeur').in('cle', ['note_seuil_haut', 'note_seuil_bas', 'niveaux_competences', 'notes_visibles_tout_personnel', 'note_non_rendu_compte_zero']),
+      sb.from('parametres').select('cle,valeur').in('cle', ['note_seuil_haut', 'note_seuil_bas', 'niveaux_competences', 'notes_visibles_tout_personnel', 'note_non_rendu_compte_zero', 'moyenne_arrondi_pas', 'moyenne_arrondi_mode', 'moyenne_reference']),
       sb.from('competences').select('*').order('cycle').order('ordre'),
       sb.from('enseignements').select('*'),
       sb.rpc('mes_droits_notes')]);
@@ -140,7 +145,8 @@
     }
     N.horsLigne = false;
     N.periodes = p.data || []; N.competences = c.data || [];
-    (pr.data || []).forEach(x => { if (x.cle === 'note_seuil_haut') N.params.haut = Number(x.valeur); if (x.cle === 'note_seuil_bas') N.params.bas = Number(x.valeur); if (x.cle === 'niveaux_competences' && Array.isArray(x.valeur)) N.niveaux = x.valeur; if (x.cle === 'notes_visibles_tout_personnel') N.params.visTout = x.valeur === true || x.valeur === 'true'; if (x.cle === 'note_non_rendu_compte_zero') N.params.nonRendu = !(x.valeur === false || x.valeur === 'false'); });
+    (pr.data || []).forEach(x => { if (x.cle === 'note_seuil_haut') N.params.haut = Number(x.valeur); if (x.cle === 'note_seuil_bas') N.params.bas = Number(x.valeur); if (x.cle === 'niveaux_competences' && Array.isArray(x.valeur)) N.niveaux = x.valeur; if (x.cle === 'notes_visibles_tout_personnel') N.params.visTout = x.valeur === true || x.valeur === 'true';
+      if (x.cle === 'moyenne_arrondi_pas') N.params.pas = String(x.valeur); if (x.cle === 'moyenne_arrondi_mode') N.params.arrondi = x.valeur; if (x.cle === 'moyenne_reference') N.params.reference = x.valeur; if (x.cle === 'note_non_rendu_compte_zero') N.params.nonRendu = !(x.valeur === false || x.valeur === 'false'); });
     if (!N.classeId) N.classeId = (S.classes[0] || {}).id || '';
     if (!N.ensId || !ensDeClasse().some(x => x.id === N.ensId)) N.ensId = (ensDeClasse()[0] || {}).id || '';
     if (N.periodeId === undefined) { const j = aujourdhui(); N.periodeId = (N.periodes.find(x => j >= x.debut && j <= x.fin) || N.periodes.filter(x => x.debut <= j).pop() || N.periodes[0] || {}).id || ''; }
@@ -150,7 +156,8 @@
   async function chargerEvals() {
     N.evals = []; N.notes = []; N.evalComps = []; N.acqs = []; N.sequences = [];
     if (!N.ensId) return;
-    { const sq = await sb.from('sequences').select('id,titre').eq('enseignement_id', N.ensId).order('ordre'); N.sequences = sq.error ? [] : (sq.data || []); }
+    { const [sq, sm] = await Promise.all([sb.from('sequences').select('id,titre').eq('enseignement_id', N.ensId).order('ordre'), sb.from('sous_matieres').select('*').eq('enseignement_id', N.ensId).order('ordre').order('libelle')]);
+      N.sequences = sq.error ? [] : (sq.data || []); N.sousMat = sm.error ? (N.sousMat || []).filter(x => x.enseignement_id === N.ensId) : (sm.data || []); }
     let q = sb.from('evaluations').select('*').eq('enseignement_id', N.ensId).order('date_eval', { ascending: false });
     if (N.periodeId) q = q.eq('periode_id', N.periodeId);
     const e = await q;
@@ -235,7 +242,11 @@
         <label class="petit">Jaune pétillant à partir de <input id="r-haut" inputmode="decimal" style="width:70px" value="${fmt(N.params.haut)}"> /20</label>
         <label class="petit">Rouge écarlate sous <input id="r-bas" inputmode="decimal" style="width:70px" value="${fmt(N.params.bas)}"> /20</label></div></div>
       <div class="carte" style="background:#faf7ef"><h3>Moyennes</h3>
-        <label><input type="checkbox" id="r-nr" ${N.params.nonRendu !== false ? 'checked' : ''}> Un devoir « non rendu » compte 0</label></div>
+        <label><input type="checkbox" id="r-nr" ${N.params.nonRendu !== false ? 'checked' : ''}> Un devoir « non rendu » compte 0</label>
+        <div class="barre" style="margin-top:8px"><label class="petit">Arrondi des moyennes <select id="r-pas">${[['0.01', 'au centième'], ['0.1', 'au dixième'], ['0.25', 'au quart de point'], ['0.5', 'au demi-point'], ['1', 'au point']].map(([k, l]) => opt(k, l, String(N.params.pas || '0.01') === k)).join('')}</select></label>
+          <select id="r-arr">${[['proche', 'au plus proche'], ['superieur', 'toujours vers le haut']].map(([k, l]) => opt(k, l, (N.params.arrondi || 'proche') === k)).join('')}</select>
+          <label class="petit">Moyenne de la classe par matière <select id="r-ref">${[['groupe', 'élèves de l’enseignement (groupe)'], ['classe', 'toute la classe dans la matière']].map(([k, l]) => opt(k, l, (N.params.reference || 'groupe') === k)).join('')}</select></label></div>
+        <p class="petit">La moyenne générale se calcule à partir des moyennes de matières arrondies, puis s’arrondit de la même façon. Ces réglages changent aussi les moyennes des périodes passées : à fixer en début d’année.</p></div>
       <div class="carte" style="background:#faf7ef"><h3>Niveaux de compétence</h3><div class="barre">
         ${N.niveaux.map((n, i) => `<label class="petit">${i + 1} <input class="r-niv" value="${esc(n)}" style="width:190px"></label>`).join('')}</div></div>
       <button class="b" id="r-enreg">Enregistrer les réglages</button>`;
@@ -250,10 +261,11 @@
       if (niv.some(x => !x)) return non( 'Les 4 niveaux de compétence doivent avoir un nom.');
       const vis = $('#r-vis').checked, nr = $('#r-nr').checked;
       const maj = (cle, valeur) => sb.from('parametres').update({ valeur }).eq('cle', cle);
-      const rs = await Promise.all([maj('note_seuil_haut', haut), maj('note_seuil_bas', bas), maj('notes_visibles_tout_personnel', vis), maj('note_non_rendu_compte_zero', nr), maj('niveaux_competences', niv)]);
+      const rs = await Promise.all([maj('note_seuil_haut', haut), maj('note_seuil_bas', bas), maj('notes_visibles_tout_personnel', vis), maj('note_non_rendu_compte_zero', nr), maj('niveaux_competences', niv),
+        maj('moyenne_arrondi_pas', Number($('#r-pas').value)), maj('moyenne_arrondi_mode', $('#r-arr').value), maj('moyenne_reference', $('#r-ref').value)]);
       const e = rs.find(r => r.error);
       if (e) return non( e.error.message);
-      Object.assign(N.params, { haut, bas, visTout: vis, nonRendu: nr }); N.niveaux = niv;
+      Object.assign(N.params, { haut, bas, visTout: vis, nonRendu: nr, pas: $('#r-pas').value, arrondi: $('#r-arr').value, reference: $('#r-ref').value }); N.niveaux = niv;
       dire('ok', 'Réglages enregistrés.'); refaire();
     };
   }
@@ -261,7 +273,7 @@
     const c = classe(), cy = c ? cycleDe(c.niveau) : 4, cat = N.competences.filter(x => x.cycle === cy && x.actif);
     const lignes = N.evals.map(ev => {
       const s = statsEval(ev), nbc = N.evalComps.filter(x => x.evaluation_id === ev.id).length;
-      return `<tr><td>${jourFr(ev.date_eval + 'T12:00:00')}</td><td><strong>${esc(ev.titre)}</strong></td><td>${esc(ev.type)}</td><td>/${fmt(ev.bareme)}</td><td>×${fmt(ev.coefficient)}</td>
+      return `<tr><td>${jourFr(ev.date_eval + 'T12:00:00')}</td><td><strong>${esc(ev.titre)}</strong>${TAG_MODE[ev.mode] ? ` <span class="tag att">${TAG_MODE[ev.mode]}</span>` : ''}${ev.sous_matiere_id ? ` <span class="tag">${esc(nomSM(ev.sous_matiere_id))}</span>` : ''}</td><td>${esc(ev.type)}</td><td>/${fmt(ev.bareme)}</td><td>×${fmt(ev.coefficient)}</td>
         <td>${s.nbNotes}/${elevesClasse().length}</td><td>${s.moy == null ? '—' : pastilleEval(s.moy, ev.bareme)}</td><td>${s.moy == null ? '' : `${fmt(s.min)} – ${fmt(s.max)}`}</td>
         <td>${nbc ? `<span class="tag">${nbc} compétence${nbc > 1 ? 's' : ''}</span>` : ''}</td>
         <td style="white-space:nowrap"><button class="b" data-saisir="${ev.id}">${monEns() ? 'Saisir' : 'Voir'}</button>
@@ -272,13 +284,64 @@
         <label class="petit">Date <input type="date" id="e-date" value="${aujourdhui()}"></label>
         <select id="e-type">${[['devoir', 'Devoir'], ['controle', 'Contrôle'], ['oral', 'Oral'], ['tp', 'TP'], ['projet', 'Projet'], ['autre', 'Autre']].map(([k, l]) => opt(k, l)).join('')}</select>
         <label class="petit">Barème /<input id="e-bareme" value="20" style="width:64px"></label><label class="petit">Coef. <input id="e-coef" value="1" style="width:64px"></label>
-        ${(N.sequences || []).length ? `<label class="petit">Séquence <select id="e-seq">${opt('', '— aucune —')}${N.sequences.map(x => opt(x.id, x.titre)).join('')}</select></label>` : ''}</div>
+        ${(N.sequences || []).length ? `<label class="petit">Séquence <select id="e-seq">${opt('', '— aucune —')}${N.sequences.map(x => opt(x.id, x.titre)).join('')}</select></label>` : ''}
+        <label class="petit">Compte <select id="e-mode">${MODES.map(([k, l]) => opt(k, l)).join('')}</select></label>
+        ${(N.sousMat || []).length ? `<label class="petit">Sous-matière <select id="e-sm">${opt('', '— aucune —')}${N.sousMat.map(x => opt(x.id, x.libelle)).join('')}</select></label>` : ''}</div>
         ${cat.length ? `<details><summary class="petit" style="cursor:pointer">Compétences évaluées (cycle ${cy}) — facultatif</summary>${cat.map(x => `<label class="petit" style="display:block;margin:4px 0"><input type="checkbox" data-comp="${x.id}"> <strong>${esc(x.code)}</strong> ${esc(x.libelle)}</label>`).join('')}</details>` : ''}
         <p class="petit">La période est déduite de la date. La note est comptée sur 20 dans la moyenne, quel que soit le barème.</p>
         <button class="b" id="e-creer">Créer l’évaluation</button> <button class="b sec" id="e-annuler">Annuler</button></div>`
       : (monEns() ? `<button class="b" id="e-nouvelle">＋ Nouvelle évaluation</button>` : `<p class="petit">Lecture seule : cette matière n’est pas la vôtre.</p>`);
-    return `${form}<div class="tablewrap" style="margin-top:10px">${lignes ? `<table><tr><th>Date</th><th>Évaluation</th><th>Type</th><th>Barème</th><th>Coef.</th><th>Notées</th><th>Moyenne</th><th>Min – max</th><th></th><th></th></tr>${lignes}</table>`
+    return `${form}${panneauCalcul()}<div class="tablewrap" style="margin-top:10px">${lignes ? `<table><tr><th>Date</th><th>Évaluation</th><th>Type</th><th>Barème</th><th>Coef.</th><th>Notées</th><th>Moyenne</th><th>Min – max</th><th></th><th></th></tr>${lignes}</table>`
       : '<p class="doux">Aucune évaluation pour cette matière et cette période.</p>'}</div>`;
+  }
+  // Calcul de la moyenne de la matière : sous-matières et pondération de la meilleure / plus mauvaise note.
+  function panneauCalcul() {
+    const en = ensCourant(); if (!en) return '';
+    const ro = !monEns(), sm = N.sousMat || [];
+    const lignes = sm.map(x => `<div class="barre" style="gap:6px" data-sm="${x.id}"><input class="sm-lib" value="${esc(x.libelle)}" ${ro ? 'disabled' : ''} style="flex:1;min-width:140px" maxlength="60">
+        <label class="petit">coef. <input class="sm-coef" value="${fmt(x.coefficient)}" ${ro ? 'disabled' : ''} style="width:60px" inputmode="decimal"></label>
+        ${ro ? '' : `<button class="b sec" data-sm-ok="${x.id}">Enregistrer</button><button class="b danger" data-sm-suppr="${x.id}">${N.confirmerSM === x.id ? 'Confirmer' : 'Supprimer'}</button>`}</div>`).join('');
+    const pond = Number(en.coef_meilleure ?? 1) !== 1 || Number(en.coef_pire ?? 1) !== 1, nbSpec = N.evals.filter(e => e.mode && e.mode !== 'normal').length;
+    return `<details class="carte" style="background:#faf7ef" ${N.calculOuvert ? 'open' : ''} id="n-calcul"><summary style="cursor:pointer"><strong>Calcul de la moyenne de cette matière</strong>
+        <span class="petit">${sm.length ? ` · ${sm.length} sous-matière${sm.length > 1 ? 's' : ''}` : ''}${pond ? ' · meilleure / plus mauvaise note pondérées' : ''}${nbSpec ? ` · ${nbSpec} devoir${nbSpec > 1 ? 's' : ''} facultatif, bonus ou malus` : ''}</span></summary>
+      <h3 style="margin-top:10px">Sous-matières</h3>
+      <p class="petit">Ex. Français : grammaire, rédaction. La moyenne de la matière est la moyenne des sous-matières pondérée par leur coefficient ; les évaluations sans sous-matière comptent comme une partie de coefficient 1.</p>
+      ${lignes || '<p class="doux">Aucune sous-matière.</p>'}
+      ${ro ? '' : `<div class="barre"><input id="sm-nouv" placeholder="Nouvelle sous-matière" maxlength="60" style="flex:1;min-width:140px"><label class="petit">coef. <input id="sm-nouv-coef" value="1" style="width:60px" inputmode="decimal"></label><button class="b" id="sm-ajout">Ajouter</button></div>`}
+      <h3>Meilleure et plus mauvaise note</h3>
+      <p class="petit">Le coefficient de la meilleure (ou de la plus mauvaise) note de chaque élève est multiplié par ce nombre (devoirs normaux, à partir de 2 notes). 1 = comme les autres ; 0 pour la plus mauvaise = elle est ignorée.</p>
+      <div class="barre"><label class="petit">Meilleure note × <input id="cm-haut" value="${fmt(en.coef_meilleure ?? 1)}" ${ro ? 'disabled' : ''} style="width:60px" inputmode="decimal"></label>
+        <label class="petit">Plus mauvaise note × <input id="cm-bas" value="${fmt(en.coef_pire ?? 1)}" ${ro ? 'disabled' : ''} style="width:60px" inputmode="decimal"></label>${ro ? '' : '<button class="b sec" id="cm-ok">Enregistrer</button>'}</div>
+      <p class="petit">Devoir <strong>facultatif</strong> : compté seulement s’il monte la moyenne. <strong>Bonus</strong> : les points au-dessus de 10 s’ajoutent à la moyenne ; <strong>malus</strong> : les points sous 10 se retirent (multipliés par le coefficient du devoir, divisés par la somme des coefficients comptés). Choix à la création ou dans « Modifier l’évaluation ».
+      Après le verrouillage d’une période ou la validation d’un bulletin, seule la direction peut changer ce calcul.</p></details>`;
+  }
+  function liensCalcul() {
+    const d = $('#n-calcul'); if (!d) return;
+    d.ontoggle = () => { N.calculOuvert = d.open; };
+    const fin = (r, ok) => { dire(r.error ? 'err' : 'ok', r.error ? (estReseau(r.error) ? 'Pas de connexion : non enregistré.' : r.error.message) : ok); N.calculOuvert = true; recharger(chargerNotes); };
+    const aj = $('#sm-ajout'); if (aj) aj.onclick = async () => {
+      const lib = $('#sm-nouv').value.trim(), c = num($('#sm-nouv-coef').value);
+      if (!lib) { dire('err', 'Donne un nom à la sous-matière.'); return refaire(); }
+      if (!(c > 0 && c <= 20)) { dire('err', 'Le coefficient doit être entre 0 et 20 (exclu 0).'); return refaire(); }
+      if ((N.sousMat || []).some(x => x.libelle.toLowerCase() === lib.toLowerCase())) { dire('err', 'Cette sous-matière existe déjà.'); return refaire(); }
+      fin(await sb.from('sous_matieres').insert({ enseignement_id: N.ensId, libelle: lib, coefficient: c, ordre: (N.sousMat || []).length + 1 }), 'Sous-matière ajoutée.');
+    };
+    document.querySelectorAll('[data-sm-ok]').forEach(b => b.onclick = async () => {
+      const l = b.closest('[data-sm]'), lib = l.querySelector('.sm-lib').value.trim(), c = num(l.querySelector('.sm-coef').value);
+      if (!lib || !(c > 0 && c <= 20)) { dire('err', 'Nom obligatoire, coefficient entre 0 et 20 (exclu 0).'); return refaire(); }
+      fin(await sb.from('sous_matieres').update({ libelle: lib, coefficient: c }).eq('id', b.dataset.smOk), 'Sous-matière enregistrée.');
+    });
+    document.querySelectorAll('[data-sm-suppr]').forEach(b => b.onclick = async () => {
+      if (N.confirmerSM !== b.dataset.smSuppr) { N.confirmerSM = b.dataset.smSuppr; return refaire(); }
+      N.confirmerSM = null; fin(await sb.from('sous_matieres').delete().eq('id', b.dataset.smSuppr), 'Sous-matière supprimée (ses évaluations comptent maintenant sans sous-matière).');
+    });
+    const cm = $('#cm-ok'); if (cm) cm.onclick = async () => {
+      const h = num($('#cm-haut').value), bas = num($('#cm-bas').value);
+      if (!(h > 0 && h <= 5) || !(bas >= 0 && bas <= 5)) { dire('err', 'Meilleure note : entre 0 (exclu) et 5 ; plus mauvaise : entre 0 et 5.'); return refaire(); }
+      const r = await sb.rpc('regler_calcul_enseignement', { p_ens: N.ensId, p_meilleure: h, p_pire: bas });
+      if (!r.error) Object.assign(ensCourant(), { coef_meilleure: h, coef_pire: bas });
+      fin(r, 'Pondération enregistrée.');
+    };
   }
   function vueSaisie(ev) {
     const per = periodeDe(ev.periode_id);
@@ -305,6 +368,8 @@
         <input id="m-titre" value="${esc(ev.titre)}" style="flex:1;min-width:180px"><input type="date" id="m-date" value="${ev.date_eval}">
         <label class="petit">/<input id="m-bareme" value="${fmt(ev.bareme)}" style="width:64px"></label><label class="petit">Coef.<input id="m-coef" value="${fmt(ev.coefficient)}" style="width:64px"></label>
         ${(N.sequences || []).length ? `<label class="petit">Séquence <select id="m-seq">${opt('', '— aucune —', !ev.sequence_id)}${N.sequences.map(x => opt(x.id, x.titre, x.id === ev.sequence_id)).join('')}</select></label>` : ''}
+        <label class="petit">Compte <select id="m-mode">${MODES.map(([k, l]) => opt(k, l, (ev.mode || 'normal') === k)).join('')}</select></label>
+        ${(N.sousMat || []).length ? `<label class="petit">Sous-matière <select id="m-sm">${opt('', '— aucune —', !ev.sous_matiere_id)}${N.sousMat.map(x => opt(x.id, x.libelle, x.id === ev.sous_matiere_id)).join('')}</select></label>` : ''}
         <button class="b" id="m-ok">Enregistrer</button></div></details>`;
   }
   function vueReleve() {
@@ -356,7 +421,7 @@
     if (N.vue === 'reglages') return liensReglages();
     if (N.vue === 'biblio') return liensBiblio();
     if (N.vue === 'releve') return liensReleve();
-    majFile(); liensOutils();
+    majFile(); liensOutils(); liensCalcul();
     liensSelecteurs(chargerNotes, true); lienFiche();
     const nouvelle = $('#e-nouvelle'); if (nouvelle) nouvelle.onclick = () => { N.creation = true; refaire(); };
     const annuler = $('#e-annuler'); if (annuler) annuler.onclick = () => { N.creation = false; refaire(); };
@@ -365,7 +430,8 @@
       if (!titre) { dire('err', 'Donne un titre à l’évaluation.'); return refaire(); }
       if (!(bareme > 0) || !(coef > 0)) { dire('err', 'Le barème et le coefficient doivent être des nombres positifs.'); return refaire(); }
       const id = crypto.randomUUID();
-      const r = await sb.from('evaluations').insert({ id, enseignement_id: N.ensId, titre, date_eval: date, type: $('#e-type').value, bareme, coefficient: coef, ...(($('#e-seq') || {}).value ? { sequence_id: $('#e-seq').value } : {}) });
+      const r = await sb.from('evaluations').insert({ id, enseignement_id: N.ensId, titre, date_eval: date, type: $('#e-type').value, bareme, coefficient: coef, mode: ($('#e-mode') || {}).value || 'normal',
+        ...(($('#e-seq') || {}).value ? { sequence_id: $('#e-seq').value } : {}), ...(($('#e-sm') || {}).value ? { sous_matiere_id: $('#e-sm').value } : {}) });
       if (r.error) { dire('err', r.error.message); return refaire(); }
       const comps = [...document.querySelectorAll('[data-comp]:checked')].map(c => ({ evaluation_id: id, competence_id: c.dataset.comp }));
       if (comps.length) { const rc = await sb.from('evaluation_competences').insert(comps); if (rc.error) { dire('err', 'Évaluation créée, mais pas ses compétences : ' + rc.error.message); } }
@@ -383,7 +449,9 @@
     $('#s-retour').onclick = () => { N.evalId = null; S.message = null; recharger(chargerNotes); };
     const m = $('#m-ok'); if (m) m.onclick = async () => {
       const r = await sb.from('evaluations').update({ titre: $('#m-titre').value.trim(), date_eval: $('#m-date').value, bareme: num($('#m-bareme').value), coefficient: num($('#m-coef').value),
-        ...(($('#m-seq') && $('#m-seq').value !== (ev.sequence_id || '')) ? { sequence_id: $('#m-seq').value || null } : {}) }).eq('id', ev.id);
+        ...(($('#m-seq') && $('#m-seq').value !== (ev.sequence_id || '')) ? { sequence_id: $('#m-seq').value || null } : {}),
+        ...($('#m-mode') && $('#m-mode').value !== (ev.mode || 'normal') ? { mode: $('#m-mode').value } : {}),
+        ...($('#m-sm') && $('#m-sm').value !== (ev.sous_matiere_id || '') ? { sous_matiere_id: $('#m-sm').value || null } : {}) }).eq('id', ev.id);
       dire(r.error ? 'err' : 'ok', r.error ? r.error.message : 'Évaluation modifiée.'); recharger(chargerNotes);
     };
     document.querySelectorAll('#n-lignes .nl').forEach(el => {

@@ -11,6 +11,8 @@
   const B = { sub: 'matiere', bsub: 'suivi', classeId: '', ensId: '', periodeId: '', statut: 'ouvert', appr: {}, moy: {}, moyPrev: {}, nr: {}, nbNotes: {},
     elements: '', data: null, prev: null, suivi: null, phrases: [], apercu: '', ouvertPhrases: null, filtrePhr: '', confirmer: null, modifPhr: null, uid: null, mep: null, mepSale: false, mepOuvert: false, retouche: false, retouches: {}, cycle: null, cycleErr: '', cycleEleve: '', toutes: null, seulIncompletes: false, histoId: '', histo: [], maxAppr: 400, maxElem: 600, mentions: [], avis: {} };
   window.__LC.B = B;
+  // Sous-onglets ajoutés par d'autres fichiers (étape 10 : relevé de notes, parcours et engagements, anciens bulletins).
+  const EXT = window.LCVS.bulletinsExt = { onglets: [], vues: {}, liens: {}, charger: {}, asub: [], avues: {}, aliens: {}, acharger: {} };
 
   const css = document.createElement('style');
   css.textContent = `
@@ -147,7 +149,8 @@
     await O.chargerBase();
     const [pr] = await Promise.all([
       sb.from('parametres').select('cle,valeur').in('cle', ['appreciation_longueur_max', 'elements_programme_longueur_max', 'mentions_bulletin', 'etablissement_nom', 'etablissement_adresse', 'bulletin_afficher_rang',
-        'avis_seuil_avertissement', 'avis_compliments', 'avis_felicitations', 'avis_felicitations_min_matiere', 'avis_eloges', 'avis_eloges_min_matiere', 'bulletin_mise_en_page'])]);
+        'avis_seuil_avertissement', 'avis_compliments', 'avis_felicitations', 'avis_felicitations_min_matiere', 'avis_eloges', 'avis_eloges_min_matiere', 'bulletin_mise_en_page',
+        'bulletin_afficher_parcours', 'bulletin_afficher_engagements', 'engagements_types', 'releve_appreciation_longueur_max', 'dictee_vocale_active'])]);
     if (!pr.error) B.params = pr.data || [];
     if (!B.mepSale) B.mep = normMEP(valParam('bulletin_mise_en_page', null));
     B.maxAppr = Number(valParam('appreciation_longueur_max', 400)); B.maxElem = Number(valParam('elements_programme_longueur_max', 600));
@@ -164,6 +167,7 @@
     await envoyerFile(); await chargerCommun();
     if (B.sub === 'matiere') return chargerMatiere();
     if (B.sub === 'generale') return chargerDonnees();
+    if (EXT.acharger[B.sub]) return EXT.acharger[B.sub]();
     const r = await sb.from('banque_phrases').select('*').order('categorie').order('texte'); B.phrases = r.data || [];
     try { const u = await sb.auth.getUser(); B.uid = (u && u.data && u.data.user && u.data.user.id) || null; } catch (e) { B.uid = null; }
   }
@@ -200,6 +204,7 @@
   async function chargerBulletins() {
     await chargerCommun();
     if (B.bsub === 'reglages') return;
+    if (EXT.charger[B.bsub]) return EXT.charger[B.bsub]();
     if (B.bsub === 'cycle') {
       B.cycle = null; B.cycleErr = '';
       const r = await sb.rpc('donnees_bilan_cycle', { p_classe: B.classeId });
@@ -231,10 +236,11 @@
   // ---------- Onglet Appréciations ----------
   function vueAppreciations() {
     if (!S.classes.length) return `<div class="carte"><h2>Appréciations</h2><p class="doux">Crée d’abord des classes et des élèves.</p></div>`;
-    const nav = `<div class="sousnav">${[['matiere', 'Par matière'], ['generale', 'Appréciation générale'], ['phrases', 'Banque de phrases']].map(([k, l]) => `<button data-asub="${k}" class="${B.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const nav = `<div class="sousnav">${[['matiere', 'Par matière'], ['generale', 'Appréciation générale']].concat(EXT.asub, [['phrases', 'Banque de phrases']]).map(([k, l]) => `<button data-asub="${k}" class="${B.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     let corps;
     if (B.sub === 'phrases') corps = vuePhrases();
     else if (B.sub === 'generale') corps = selecteurs(false) + vueGenerale();
+    else if (EXT.avues[B.sub]) corps = selecteurs(true) + EXT.avues[B.sub]();
     else corps = selecteurs(true) + vueMatiere();
     return `${msg()}<div class="carte"><h2>Appréciations</h2>${nav}${corps}</div>`;
   }
@@ -259,7 +265,7 @@
       const evo = m != null && m0 != null ? (m - m0 >= 1 ? `<span class="evo-h" title="Période précédente : ${fmt(m0)}">↗</span>` : m0 - m >= 1 ? `<span class="evo-b" title="Période précédente : ${fmt(m0)}">↘</span>` : '') : '';
       return `<div class="ap-l" data-e="${e.id}"><span class="ap-n">${esc(nomEl(e))}<span class="ap-info">${B.nbNotes[e.id] ? B.nbNotes[e.id] + ' note' + (B.nbNotes[e.id] > 1 ? 's' : '') : 'aucune note'}${B.nr[e.id] ? ' · ' + B.nr[e.id] + ' non rendu' + (B.nr[e.id] > 1 ? 's' : '') : ''}</span></span>
         <span>${m != null ? O.pastille(m) : '<span class="note vide">—</span>'} ${evo}</span>
-        <div class="ap-txt"><textarea data-appr="${e.id}" ${ro ? 'disabled' : ''} maxlength="${B.maxAppr + 50}" placeholder="Acquisitions, progrès, difficultés…">${esc(t)}</textarea>
+        <div class="ap-txt"><textarea data-appr="${e.id}" data-dictee ${ro ? 'disabled' : ''} maxlength="${B.maxAppr + 50}" placeholder="Acquisitions, progrès, difficultés…">${esc(t)}</textarea>
           <div class="ap-pied">${compteur(t.length, B.maxAppr)}${ro ? '' : ` <button class="lien" data-prop="${e.id}">💡 Proposer</button> <button class="lien" data-ouvphr="${e.id}">📋 Phrases</button>`} <button class="lien" data-histo="${e.id}">🕘 Historique</button><span class="etat"></span></div>${ro ? '' : chipsPhrases(e.id)}${blocHisto(e.id)}</div></div>`;
     }).join('');
     return `<div class="carte" style="background:#faf7ef"><h3>Principaux éléments du programme travaillés</h3>
@@ -281,7 +287,7 @@
           <span>Moyenne ${el.moyenne != null ? O.pastille(Number(el.moyenne)) : '—'}${el.rang ? ` · rang ${el.rang}` : ''}</span>
           <span class="petit">${a.demi_journees || 0} demi-journée${a.demi_journees > 1 ? 's' : ''} d’absence (${a.non_justifiees || 0} non justifiée${a.non_justifiees > 1 ? 's' : ''}) · ${a.retards || 0} retard${a.retards > 1 ? 's' : ''}</span></div>
         <details><summary class="petit">Voir les appréciations des matières</summary><ul class="petit" style="margin:6px 0">${det}</ul></details>
-        <textarea data-gen="${el.id}" ${ro ? 'disabled' : ''} rows="3" style="width:100%" placeholder="Appréciation générale du conseil de classe">${esc(el.generale || '')}</textarea>
+        <textarea data-gen="${el.id}" data-dictee ${ro ? 'disabled' : ''} rows="3" style="width:100%" placeholder="Appréciation générale du conseil de classe">${esc(el.generale || '')}</textarea>
         <div class="ap-pied">${compteur((el.generale || '').length, B.maxAppr)}
           <label>Mention <select data-mention="${el.id}" ${ro ? 'disabled' : ''}>${opt('', 'Aucune', !el.mention)}${B.mentions.map(m => opt(m, m, el.mention === m)).join('')}</select></label>
           ${prop && prop !== el.mention ? `<span>Proposée : <strong>${esc(prop)}</strong>${ro ? '' : ` <button class="lien" data-appmention="${el.id}" data-m="${esc(prop)}">appliquer</button>`}</span>` : ''}
@@ -327,6 +333,7 @@
   function liensAppreciations() {
     document.querySelectorAll('[data-asub]').forEach(b => b.onclick = () => { B.sub = b.dataset.asub; S.message = null; recharger(chargerAppreciations); });
     if (B.sub !== 'phrases') liensSelecteurs(chargerAppreciations);
+    if (EXT.aliens[B.sub]) EXT.aliens[B.sub]();
     if (B.sub === 'matiere') {
       const el = $('#a-elem'); if (el) el.onchange = async () => {
         const et = $('#a-elem-etat'); if (el.value.length > B.maxElem) { et.className = 'etat err'; et.textContent = 'Trop long'; return; }
@@ -402,15 +409,18 @@
   // ---------- Bulletin (rendu imprimable) ----------
   // ---------- Mise en page du bulletin (réglable par la direction) ----------
   const BLOCS = [['tete', 'En-tête du collège et période'], ['eleve', 'Identité de l’élève et classe'], ['tableau', 'Tableau des matières'], ['socle', 'Composantes du socle'],
-    ['vie', 'Vie scolaire (absences, retards)'], ['generale', 'Appréciation générale et mention'], ['signatures', 'Cases de signatures'], ['pied', 'Pied de page']];
+    ['vie', 'Vie scolaire (absences, retards)'], ['parcours', 'Parcours éducatifs'], ['engagements', 'Engagements de l’élève'], ['generale', 'Appréciation générale et mention'], ['signatures', 'Cases de signatures'], ['pied', 'Pied de page']];
   const COLS = [['elements', 'Éléments du programme travaillés'], ['moyenne', 'Moyenne de l’élève'], ['classe', 'Moyenne de la classe (min – max)'], ['appreciation', 'Appréciation du professeur']];
-  const ordonner = (voulu, tous) => { const ids = tous.map(x => x[0]); const dans = (Array.isArray(voulu) ? voulu : []).filter(x => ids.includes(x)); return dans.concat(ids.filter(x => !dans.includes(x))); };
+  // Ordre enregistré respecté ; un bloc ajouté depuis (ex. parcours) prend sa place par défaut, pas la fin de la page.
+  const ordonner = (voulu, tous) => { const ids = tous.map(x => x[0]); const res = (Array.isArray(voulu) ? voulu : []).filter((x, i, l) => ids.includes(x) && l.indexOf(x) === i);
+    ids.forEach((id, i) => { if (res.includes(id)) return; const prec = ids.slice(0, i).reverse().find(x => res.includes(x)); res.splice(prec ? res.indexOf(prec) + 1 : 0, 0, id); }); return res; };
   function normMEP(v) {
     v = v && typeof v === 'object' ? v : {};
     const garde = (l, tous) => (Array.isArray(l) ? l : []).filter(x => tous.some(t => t[0] === x));
     return { blocs: ordonner(v.blocs, BLOCS), masques: garde(v.masques, BLOCS), colonnes: ordonner(v.colonnes, COLS), colMasques: garde(v.colMasques, COLS), taille: v.taille === 'compact' ? 'compact' : 'normal' };
   }
   const mep = () => B.mep || (B.mep = normMEP(null));
+  const PARCOURS = [['avenir', 'Parcours avenir'], ['citoyen', 'Parcours citoyen'], ['sante', 'Parcours éducatif de santé'], ['eac', 'Parcours d’éducation artistique et culturelle']];
   function htmlBulletin(D, el) {
     const M = mep(), cols = M.colonnes.filter(c => !M.colMasques.includes(c));
     const cellule = { elements: en => `<td class="bu-elem">${esc(en.elements || '')}</td>`, moyenne: (en, r) => `<td class="c">${r.moyenne != null ? O.pastille(Number(r.moyenne)) : '—'}</td>`,
@@ -419,7 +429,9 @@
     const pied = { elements: () => '<td></td>', moyenne: () => `<td class="c">${el.moyenne != null ? O.pastille(Number(el.moyenne)) : '—'}</td>`, classe: () => `<td class="c">${D.moyenne_classe != null ? fmt(D.moyenne_classe) : '—'}</td>`,
       appreciation: () => `<td>${D.afficher_rang && el.rang ? `Rang : ${el.rang} / ${D.eleves.length}` : ''}</td>` };
     const lignes = D.enseignements.map(en => { const r = el.resultats[en.id] || {};
-      return `<tr><td><div class="bu-mat">${esc(en.matiere)}</div>${en.professeur ? `<div class="bu-prof">${esc(en.professeur)}</div>` : ''}${Number(en.coefficient) !== 1 ? `<div class="bu-prof">coef. ${fmt(en.coefficient)}</div>` : ''}</td>${cols.map(c => cellule[c](en, r)).join('')}</tr>`; }).join('');
+      const sous = (en.sous_matieres || []).map(sm => { const v = (r.sous || {})[sm.id];
+        return `<tr class="bu-sm"><td style="padding-left:14px" class="bu-prof">↳ ${esc(sm.libelle)}${Number(sm.coefficient) !== 1 ? ` (coef. ${fmt(sm.coefficient)})` : ''}</td>${cols.map(c => c === 'moyenne' ? `<td class="c">${v != null ? O.pastille(Number(v)) : '—'}</td>` : '<td></td>').join('')}</tr>`; }).join('');
+      return `<tr><td><div class="bu-mat">${esc(en.matiere)}</div>${en.professeur ? `<div class="bu-prof">${esc(en.professeur)}</div>` : ''}${Number(en.coefficient) !== 1 ? `<div class="bu-prof">coef. ${fmt(en.coefficient)}</div>` : ''}</td>${cols.map(c => cellule[c](en, r)).join('')}</tr>${sous}`; }).join('');
     const a = el.absences || {}, comp = (el.competences || []).filter(c => c.niveau);
     const BL = {
       tete: () => `<div class="bu-tete"><div><h2>${esc(D.etablissement.nom || 'Établissement')}</h2><div class="bu-prof">${esc(D.etablissement.adresse || '')}</div></div>
@@ -430,6 +442,9 @@
         <tbody>${lignes}</tbody><tfoot><tr><td><strong>Moyenne générale</strong></td>${cols.map(c => pied[c]()).join('')}</tr></tfoot></table></div>`,
       socle: () => comp.length ? `<div class="bu-bloc"><h3>Composantes du socle commun évaluées sur la période</h3><div class="petit">${comp.map(c => `<span style="margin-right:12px"><strong>${esc(c.code)}</strong> ${esc(N.niveaux[c.niveau - 1] || c.niveau)}</span>`).join('')}</div></div>` : '',
       vie: () => `<div class="bu-bloc"><h3>Vie scolaire</h3>Demi-journées d’absence : <strong>${a.demi_journees || 0}</strong> (dont ${a.non_justifiees || 0} non justifiée${a.non_justifiees > 1 ? 's' : ''}) · Retards : <strong>${a.retards || 0}</strong></div>`,
+      parcours: () => D.afficher_parcours === false || !(el.parcours || []).length ? '' : `<div class="bu-bloc"><h3>Parcours éducatifs</h3>${PARCOURS.map(([k, l]) => { const x = el.parcours.filter(p => p.parcours === k);
+        return x.length ? `<div><strong>${l}</strong> : ${x.map(p => esc(p.intitule) + (p.detail ? ` <span class="bu-prof">(${esc(p.detail)})</span>` : '')).join(' · ')}</div>` : ''; }).join('')}</div>`,
+      engagements: () => D.afficher_engagements === false || !(el.engagements || []).length ? '' : `<div class="bu-bloc"><h3>Engagements de l’élève</h3>${el.engagements.map(g => esc(g.type) + (g.detail ? ` <span class="bu-prof">(${esc(g.detail)})</span>` : '')).join(' · ')}</div>`,
       generale: () => `<div class="bu-bloc"><h3>Appréciation générale${el.mention ? ` · <span class="mention">${esc(el.mention)}</span>` : ''}</h3>${esc(el.generale || '')}</div>`,
       signatures: () => `<div class="bu-sign"><div>Le professeur principal</div><div>La direction</div><div>Signature des responsables légaux</div></div>`,
       pied: () => `<div class="bu-pied"><span>Bilan établi d’après le contenu du bilan périodique du livret scolaire (arrêté du 31 décembre 2015).</span><span>Édité le ${new Date().toLocaleDateString('fr-FR')}${D.statut === 'ouvert' ? ' · PROVISOIRE' : ''}</span></div>` };
@@ -486,13 +501,14 @@
   // ---------- Onglet Bulletins ----------
   function vueBulletins() {
     if (!S.classes.length) return `<div class="carte"><h2>Bulletins</h2><p class="doux">Crée d’abord des classes et des élèves.</p></div>`;
-    const onglets = [['suivi', 'Suivi du remplissage']].concat(estAdm() ? [['toutes', 'Toutes les classes']] : [], [['apercu', 'Aperçu et impression'], ['cycle', 'Bilan de fin de cycle']], estAdm() ? [['reglages', 'Réglages']] : []);
+    const onglets = [['suivi', 'Suivi du remplissage']].concat(estAdm() ? [['toutes', 'Toutes les classes']] : [], [['apercu', 'Aperçu et impression'], ['cycle', 'Bilan de fin de cycle']], EXT.onglets.filter(o => !o.adm || estAdm()).map(o => [o.k, o.l]), estAdm() ? [['reglages', 'Réglages']] : []);
     const nav = `<div class="sousnav">${onglets.map(([k, l]) => `<button data-bsub="${k}" class="${B.bsub === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     let corps;
     if (B.bsub === 'reglages' && estAdm()) corps = vueReglagesB();
     else if (B.bsub === 'toutes' && estAdm()) corps = selecteurs(false) + vueToutes();
     else if (B.bsub === 'cycle') corps = selecteurs(false) + vueCycle();
     else if (B.bsub === 'apercu') corps = selecteurs(false) + vueApercu();
+    else if (EXT.vues[B.bsub]) corps = selecteurs(false) + EXT.vues[B.bsub]();
     else corps = selecteurs(false) + vueSuivi();
     return `${msg()}<div class="carte"><h2>Bulletins</h2>${nav}${corps}</div>`;
   }
@@ -597,7 +613,11 @@
       <div class="carte" style="background:#faf7ef"><h3>Contenu</h3><div class="barre">
         <label class="petit">Appréciation : <input id="g-max" inputmode="numeric" style="width:70px" value="${B.maxAppr}"> caractères max</label>
         <label class="petit">Éléments du programme : <input id="g-maxe" inputmode="numeric" style="width:70px" value="${B.maxElem}"> caractères max</label>
-        <label class="petit"><input type="checkbox" id="g-rang" ${valParam('bulletin_afficher_rang', true) === true || valParam('bulletin_afficher_rang', true) === 'true' ? 'checked' : ''}> Afficher le rang</label></div></div>
+        <label class="petit"><input type="checkbox" id="g-rang" ${valParam('bulletin_afficher_rang', true) === true || valParam('bulletin_afficher_rang', true) === 'true' ? 'checked' : ''}> Afficher le rang</label>
+        <label class="petit"><input type="checkbox" id="g-parcours" ${String(valParam('bulletin_afficher_parcours', true)) === 'true' ? 'checked' : ''}> Afficher les parcours éducatifs</label>
+        <label class="petit"><input type="checkbox" id="g-engag" ${String(valParam('bulletin_afficher_engagements', true)) === 'true' ? 'checked' : ''}> Afficher les engagements</label></div>
+        <label class="petit" style="display:block;margin-top:6px"><input type="checkbox" id="g-dictee" ${String(valParam('dictee_vocale_active', false)) === 'true' ? 'checked' : ''}> Dictée vocale des appréciations (bouton 🎤)</label>
+        <p class="petit">Attention : sur la plupart des navigateurs, le son est envoyé au service de reconnaissance vocale de Google ou d’Apple. À n’activer qu’avec l’accord du DPD (point 63). Le micro du clavier du téléphone reste toujours possible.</p></div>
       <div class="carte" style="background:#faf7ef"><h3>Mentions</h3><p class="petit">Une par ligne.</p><textarea id="g-mentions" rows="6" style="width:100%">${esc(B.mentions.join('\n'))}</textarea>
         <h3>Seuils de la mention proposée (moyenne générale)</h3><div class="barre">
         <label class="petit">Éloges ≥ <input id="g-elo" style="width:60px" value="${fmt(B.avis.eloges)}"> et toutes matières ≥ <input id="g-elom" style="width:60px" value="${fmt(B.avis.elogesMin)}"></label>
@@ -644,6 +664,7 @@
     }
     const inc = $('#t-incompletes'); if (inc) inc.onchange = () => { B.seulIncompletes = inc.checked; refaire(); };
     document.querySelectorAll('[data-ouvrir-classe]').forEach(b => b.onclick = () => { B.classeId = b.dataset.ouvrirClasse; B.bsub = 'suivi'; recharger(chargerBulletins); });
+    if (EXT.liens[B.bsub]) EXT.liens[B.bsub]();
     const ouvM = $('#b-mep-ouvrir'); if (ouvM) ouvM.onclick = () => { B.mepOuvert = !B.mepOuvert; refaire(); };
     const toucher = () => { B.mepSale = true; B.retouches = {}; refaire(); };
     document.querySelectorAll('[data-mep-vis]').forEach(c => c.onchange = () => { const [t, id] = c.dataset.mepVis.split(':'), M = mep(), k = t === 'b' ? 'masques' : 'colMasques';
@@ -676,7 +697,7 @@
       if (!mentions.length) { dire('err', 'Indique au moins une mention.'); return refaire(); }
       const maj = (cle, valeur) => sb.from('parametres').update({ valeur }).eq('cle', cle);
       const rs = await Promise.all([maj('etablissement_nom', $('#g-nom').value.trim()), maj('etablissement_adresse', $('#g-adr').value.trim()), maj('appreciation_longueur_max', max), maj('elements_programme_longueur_max', maxe),
-        maj('bulletin_afficher_rang', $('#g-rang').checked), maj('mentions_bulletin', mentions), maj('avis_eloges', seuils[0]), maj('avis_eloges_min_matiere', seuils[1]), maj('avis_felicitations', seuils[2]),
+        maj('bulletin_afficher_rang', $('#g-rang').checked), maj('bulletin_afficher_parcours', $('#g-parcours').checked), maj('bulletin_afficher_engagements', $('#g-engag').checked), maj('dictee_vocale_active', $('#g-dictee').checked), maj('mentions_bulletin', mentions), maj('avis_eloges', seuils[0]), maj('avis_eloges_min_matiere', seuils[1]), maj('avis_felicitations', seuils[2]),
         maj('avis_felicitations_min_matiere', seuils[3]), maj('avis_compliments', seuils[4]), maj('avis_seuil_avertissement', seuils[5])]);
       const e = rs.find(r => r.error); dire(e ? 'err' : 'ok', e ? e.error.message : 'Réglages des bulletins enregistrés.'); recharger(chargerBulletins);
     };
@@ -685,7 +706,8 @@
   // ---------- Outils partagés avec le conseil de classe (étape 5) ----------
   // preparer : charge réglages, données de la période et de la période précédente (pour les propositions et les évolutions).
   async function preparer(classeId, periodeId) { if (classeId) B.classeId = classeId; if (periodeId) B.periodeId = periodeId; await chargerCommun(); await chargerDonnees(); return { data: B.data, prev: B.prev }; }
-  window.LCVS.bulletinsOutils = { B, preparer, proposerGenerale, mentionProposee, imprimer, telechargerPdf, htmlEleve: (d, e) => htmlEleve(d, e) };
+  window.LCVS.bulletinsOutils = { B, preparer, proposerGenerale, mentionProposee, imprimer, telechargerPdf, htmlEleve: (d, e) => htmlEleve(d, e),
+    compteur, fige, estPP, estAdm, monEns, ensDeClasse, elevesClasse, per, jourFr, valParam, recharger, chargerBulletins, chargerAppreciations, chargerCommun, PARCOURS };
 
   // ---------- Branchement ----------
   insererOnglet('appreciations', 'Appréciations', 'competences');

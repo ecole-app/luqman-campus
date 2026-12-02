@@ -109,5 +109,10 @@ revoke execute on function public.exclure_de_cours(uuid, uuid, text), public.acc
   public.recap_punitions(date, date), public.cumul_punitions(date, date), public.mes_droits_vie_scolaire(), public.voit_suivi_eleve(uuid) from anon;
 revoke all on public.rubriques_appel, public.saisies_rubriques, public.suivis_absenteisme, public.carnet_messages from anon;
 
+-- ---- Étape 10 ----
+revoke execute on function public.regler_calcul_enseignement(uuid, numeric, numeric), public.donnees_releve(uuid, uuid),
+  public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid), public.arrondir_moyenne(numeric), public.calcul_ens_fige(uuid, uuid), public.periode_figee(uuid, uuid), public.engagement_fige(uuid, uuid, date), public.cle_reference(uuid) from anon;
+revoke all on public.sous_matieres, public.appreciations_releve, public.parcours_eleves, public.engagements_eleves, public.anciens_bulletins from anon;
+
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;

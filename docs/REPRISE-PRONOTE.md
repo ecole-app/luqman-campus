@@ -11,7 +11,7 @@ Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seu
 - **Carnet de correspondance numérique**, côté personnel maintenant, côté familles avec l'espace familles.
 - Cantine : site du directeur `cantine.ecole-luqman.fr`, pas de module cantine dans Campus (lien ou échange de données à voir, point 50). Pas d'internat.
 
-## Étape 10 — Notes et bulletins
+## Étape 10 — Notes et bulletins — fait le 2-12-2026 (migration 0026, voir JOURNAL ; anciens bulletins : import réel après la mise en service)
 - **Réglages du calcul de la moyenne** : devoir facultatif, devoir compté seulement s'il monte la moyenne, bonus et malus, arrondi (supérieur ou au plus proche), pondération de la meilleure ou de la plus mauvaise note, moyenne de référence (groupe ou classe).
 - **Sous-matières** avec leur coefficient (par exemple Français : grammaire, rédaction).
 - **Relevé de notes**, avec les appréciations du relevé, séparé du bulletin.
