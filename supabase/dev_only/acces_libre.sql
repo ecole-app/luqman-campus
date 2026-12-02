@@ -114,5 +114,13 @@ grant select, insert, update, delete on public.fiches_fichiers, public.verificat
 grant execute on function public.marquer_cahier(uuid, uuid, boolean, boolean), public.suivi_cahier_cours(uuid), public.devoirs_semaine(date, date, uuid),
   public.veille_programmes(), public.enregistrer_verification_programmes(text) to anon;
 
+-- ---- Étape 9 : rubriques de l'appel, exclusion de cours, récapitulatifs, carnet de correspondance ----
+grant select, insert, update, delete on public.rubriques_appel, public.saisies_rubriques, public.suivis_absenteisme, public.carnet_messages to anon;
+grant execute on function public.exclure_de_cours(uuid, uuid, text), public.accueillir_exclu(uuid),
+  public.basculer_rubrique(uuid, uuid, uuid, boolean), public.compteurs_rubriques(uuid[]),
+  public.recap_absences(date, date, uuid), public.recap_rubriques(date, date, uuid, boolean),
+  public.recap_punitions(date, date), public.cumul_punitions(date, date), public.mes_droits_vie_scolaire(), public.voit_suivi_eleve(uuid),
+  public.eleves_a_surveiller() to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

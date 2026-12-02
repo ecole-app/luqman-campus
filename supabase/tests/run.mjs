@@ -41,6 +41,7 @@ await db.exec(readFileSync(new URL('../migrations/0019_semaines_ab_vacances.sql'
 await db.exec(readFileSync(new URL('../migrations/0020_pedagogie_complements.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0021_audit_securite.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0022_connexion_securisee.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0023_vie_scolaire_reprise_pronote.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -1297,7 +1298,27 @@ await test('accès libre : les réglages sont lisibles et modifiables sans conne
   const b = await as('anon', `update parametres set valeur='17' where cle='note_seuil_haut' returning cle`);
   await db.exec(`update parametres set valeur='18' where cle='note_seuil_haut'`);
   return a.ok && Array.isArray(a.res.rows[0].valeur) && b.ok && b.res.rows.length === 1; });
+await test('accès libre : rubriques, exclusion, récapitulatifs et carnet utilisables sans connexion (étape 9)', async () => {
+  const c = (await un(`select c.id from cours c join enseignements e on e.id = c.enseignement_id where e.classe_id = '${cl5}' and not c.annule and c.groupe_id is null order by c.debut desc limit 1`)).id;
+  const rub = (await un(`select id from rubriques_appel where libelle='Oubli de matériel'`)).id;
+  const a = await as('anon', `select basculer_rubrique('${c}', '${adam}', '${rub}', true) r`);
+  const b = await as('anon', `select * from compteurs_rubriques(array['${adam}']::uuid[])`);
+  const x = await as('anon', `select exclure_de_cours('${c}', '${sarah}', 'Mode test : exclusion fictive') id`);
+  const y = x.ok && await as('anon', `select accueillir_exclu('${x.res.rows[0].id}')`);
+  const d = await as('anon', `select * from recap_absences(current_date - 60, current_date)`); const e = await as('anon', `select * from recap_rubriques(current_date - 60, current_date)`);
+  const f = await as('anon', `select * from recap_punitions(current_date - 60, current_date)`); const g = await as('anon', `select * from cumul_punitions(current_date - 60, current_date)`);
+  const h = await as('anon', `insert into carnet_messages(eleve_id, objet, texte) values ('${adam}', 'Libre', 'Message de test') returning id`);
+  const i = await as('anon', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'famille_contactee') returning id`);
+  const j = await as('anon', `select mes_droits_vie_scolaire() d`); const k = await as('anon', `update rubriques_appel set seuil = 4 where libelle='Oubli de matériel' returning id`);
+  await db.exec(`update rubriques_appel set seuil = 3 where libelle='Oubli de matériel'; delete from saisies_rubriques; delete from carnet_messages; delete from suivis_absenteisme; delete from punitions where exclusion_cours`);
+  return a.ok && a.res.rows[0].r === true && b.ok && b.res.rows.length === 1 && x.ok && y.ok && d.ok && e.ok && f.ok && g.ok && h.ok && i.ok && j.ok && j.res.rows[0].d.admin === true && k.ok && k.res.rows.length === 1
+    || JSON.stringify([a, b, x, y, d, e, f, g, h, i, j, k].map(r => r && (r.ok || r.err))); });
 await db.exec(lire('retirer_acces_libre.sql'));
+await test('après le retrait : plus de rubriques, de récapitulatifs, d’exclusion ni de carnet sans connexion', async () => {
+  const a = await as('anon', 'select * from rubriques_appel'); const b = await as('anon', 'select * from carnet_messages'); const c = await as('anon', `select * from recap_absences(current_date - 30, current_date)`);
+  const d = await as('anon', `select * from compteurs_rubriques(array['${adam}']::uuid[])`); const e = await as('anon', `select mes_droits_vie_scolaire()`);
+  const f = await as('anon', 'select * from suivis_absenteisme');
+  return (!a.ok || a.res.rows.length === 0) && (!b.ok || b.res.rows.length === 0) && !c.ok && !d.ok && !e.ok && (!f.ok || f.res.rows.length === 0); });
 await test('après le retrait : réglages fermés sans connexion', async () => { const r = await as('anon', 'select * from parametres'); return !r.ok || r.res.rows.length === 0; });
 await test('après le retrait : plus de suivi, de fichiers ni de devoirs sans connexion', async () => {
   const a = await as('anon', `select * from suivi_cahier`); const b = await as('anon', `select * from fiches_fichiers`); const c = await as('anon', `select devoirs_semaine(current_date, current_date + 3)`);
@@ -1435,6 +1456,185 @@ await test('étape 8 : nouvelles fonctions fermées aux visiteurs', async () => 
   const r = await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('mon_compte','liste_comptes','peut_gerer_compte','creer_profil_compte','purger_donnees_expirees','purge_limites','purge_regles','conservation_val','journaliser_compte')
     and has_function_privilege('anon', p.oid, 'execute')`);
   const s = await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('purge_limites','purge_regles','conservation_val') and has_function_privilege('authenticated', p.oid, 'execute')`);
+  return r.rows.length === 0 && s.rows.length === 0 ? true : r.rows.concat(s.rows).map(x => x.proname).join(','); });
+
+// ---------- Étape 9 : rubriques de l'appel, exclusion de cours, récapitulatifs, carnet de correspondance ----------
+U.prof3 = '00000000-0000-0000-0000-000000000009';
+await db.exec(`insert into auth.users values ('${U.prof3}'); insert into profils(id,nom,prenom) values ('${U.prof3}','Sanslien','Test'); insert into user_roles(user_id,role) values ('${U.prof3}','professeur')`);
+const RUB = Object.fromEntries((await db.query(`select libelle, id from rubriques_appel`)).rows.map(r => [r.libelle, r.id]));
+const K1 = await nouveauCours('ens_prof', -5);
+await as('prof', `select ouvrir_appel('${K1}')`);
+
+await test('étape 9 : 9 rubriques par défaut (5 à surveiller, 4 positives) ; la direction les règle, pas un professeur', async () => {
+  const n = await un(`select count(*) filter (where sens='negatif')::int neg, count(*) filter (where sens='positif')::int pos from rubriques_appel`);
+  const a = await as('prof', `update rubriques_appel set seuil = 9 returning id`); const b = await as('prof', `insert into rubriques_appel(libelle) values ('Intrus')`);
+  const c = await as('dir', `insert into rubriques_appel(libelle, sens, seuil, ordre) values ('Bavardages', 'negatif', 5, 6) returning id`);
+  const d = await as('dir', `insert into rubriques_appel(libelle) values ('  bavardages ')`);
+  return n.neg === 5 && n.pos === 4 && (!a.ok || a.res.rows.length === 0) && !b.ok && c.ok && !d.ok; });
+await test('rubrique : le professeur du cours la pose puis la retire (rejouable), jour du cours et auteur fixés par le serveur', async () => {
+  const a = await as('prof', `select basculer_rubrique('${K1}', '${sarah}', '${RUB['Oubli de matériel']}', true) r`);
+  const b = await as('prof', `select basculer_rubrique('${K1}', '${sarah}', '${RUB['Oubli de matériel']}', true) r`);
+  const x = await un(`select count(*)::int n, min(auteur_id::text) a, min(jour)::text j, (select (debut at time zone 'Europe/Paris')::date::text from cours where id='${K1}') jc from saisies_rubriques where cours_id='${K1}' and eleve_id='${sarah}'`);
+  const c = await as('prof', `select basculer_rubrique('${K1}', '${sarah}', '${RUB['Oubli de matériel']}', false) r`);
+  const y = await un(`select count(*)::int n from saisies_rubriques where cours_id='${K1}' and eleve_id='${sarah}'`);
+  return a.ok && a.res.rows[0].r === true && b.ok && x.n === 1 && x.a === U.prof && x.j === x.jc && c.ok && c.res.rows[0].r === false && y.n === 0 || JSON.stringify({ a: a.err, b: b.err, c: c.err, x, y }); });
+await test('rubrique : refusée à un professeur d’un autre cours et pour un élève hors du cours ; l’élève ne voit rien', async () => {
+  const a = await as('prof2', `select basculer_rubrique('${K1}', '${sarah}', '${RUB['Travail non fait']}', true)`);
+  const b = await as('prof', `select basculer_rubrique('${K1}', '${lina}', '${RUB['Travail non fait']}', true)`);
+  const c = await as('prof', `insert into saisies_rubriques(rubrique_id, eleve_id, cours_id, jour) values ('${RUB['Travail non fait']}', '${adam}', '${K1}', '2000-01-01') returning jour::text j`);
+  const d = await as('eleve', 'select * from saisies_rubriques');
+  return !a.ok && !b.ok && c.ok && c.res.rows[0].j !== '2000-01-01' && (!d.ok || d.res.rows.length === 0); });
+await test('rubrique : celle de la vie scolaire ne peut être retirée que par elle (l’état réel est renvoyé)', async () => {
+  const a = await as('vs2', `select basculer_rubrique('${K1}', '${sarah}', '${RUB['Leçon non apprise']}', true) r`);
+  const b = await as('prof', `select basculer_rubrique('${K1}', '${sarah}', '${RUB['Leçon non apprise']}', false) r`);
+  const c = await as('vs2', `select basculer_rubrique('${K1}', '${sarah}', '${RUB['Leçon non apprise']}', false) r`);
+  return a.ok && b.ok && b.res.rows[0].r === true && c.ok && c.res.rows[0].r === false; });
+await test('hors cours : une valorisation vient de tout le personnel, une rubrique à surveiller seulement de la vie scolaire', async () => {
+  const a = await as('prof2', `insert into saisies_rubriques(rubrique_id, eleve_id, commentaire) values ('${RUB['Entraide']}', '${sarah}', '  A aidé un camarade  ') returning commentaire, jour = (now() at time zone 'Europe/Paris')::date as auj`);
+  const b = await as('prof2', `insert into saisies_rubriques(rubrique_id, eleve_id) values ('${RUB['Oubli de matériel']}', '${sarah}')`);
+  const c = await as('vs2', `insert into saisies_rubriques(rubrique_id, eleve_id) values ('${RUB['Carnet oublié']}', '${sarah}') returning id`);
+  return a.ok && a.res.rows[0].commentaire === 'A aidé un camarade' && a.res.rows[0].auj === true && !b.ok && c.ok; });
+await test('rubrique : seule la remarque se modifie ; une rubrique retirée (inactive) ne se saisit plus', async () => {
+  const id = (await un(`select id from saisies_rubriques where eleve_id='${adam}' and cours_id='${K1}'`)).id;
+  const a = await as('prof', `update saisies_rubriques set commentaire='Cahier oublié' where id='${id}' returning commentaire`);
+  const b = await as('prof', `update saisies_rubriques set eleve_id='${sarah}' where id='${id}'`);
+  await db.exec(`update rubriques_appel set actif=false where libelle='Progrès'`);
+  const c = await as('prof', `select basculer_rubrique('${K1}', '${adam}', '${RUB['Progrès']}', true)`);
+  await db.exec(`update rubriques_appel set actif=true where libelle='Progrès'`);
+  return a.ok && a.res.rows[0].commentaire === 'Cahier oublié' && !b.ok && !c.ok; });
+await test('compteur : depuis le début de la période ; date de départ réglable ; refusé aux élèves', async () => {
+  const a = await as('prof', `select rubrique_id, nb from compteurs_rubriques(array['${sarah}','${adam}']::uuid[])`);
+  const n = (a.res?.rows || []).reduce((t, r) => t + r.nb, 0);
+  await db.exec(`update parametres set valeur = to_jsonb(((now() at time zone 'Europe/Paris')::date + 1)::text) where cle='rubriques_compteur_depuis'`);
+  const b = await as('prof', `select * from compteurs_rubriques(array['${sarah}']::uuid[])`);
+  await db.exec(`update parametres set valeur = 'null' where cle='rubriques_compteur_depuis'`);
+  const c = await as('eleve', `select * from compteurs_rubriques(array['${sarah}']::uuid[])`);
+  return a.ok && n === 3 && b.ok && b.res.rows.length === 0 && !c.ok || JSON.stringify({ a: a.res?.rows, b: b.res?.rows, c: c.ok }); });
+let EX1;
+await test('exclusion de cours : rapport écrit obligatoire, élève du cours, une seule fois, refusée à un autre professeur', async () => {
+  const a = await as('prof', `select exclure_de_cours('${K1}', '${adam}', 'Bruit')`);
+  const b = await as('prof', `select exclure_de_cours('${K1}', '${adam}', 'Insultes envers un camarade, refus de se calmer') id`);
+  const c = await as('prof', `select exclure_de_cours('${K1}', '${adam}', 'Insultes envers un camarade, encore')`);
+  const d = await as('prof2', `select exclure_de_cours('${K1}', '${sarah}', 'Pas mon cours mais je tente')`);
+  const e = await as('prof', `select exclure_de_cours('${K1}', '${lina}', 'Élève d’une autre classe')`);
+  EX1 = b.res?.rows?.[0]?.id; const x = EX1 && await un(`select nature, type, statut, auteur_id, exclusion_cours, cours_id from punitions where id='${EX1}'`);
+  return !a.ok && b.ok && !c.ok && !d.ok && !e.ok && x.nature === 'punition' && x.statut === 'a_faire' && x.auteur_id === U.prof && x.exclusion_cours === true && x.cours_id === K1 || JSON.stringify({ a: a.err, b: b.err, x }); });
+await test('exclusion : seule la vie scolaire note l’arrivée (heure serveur), une fois ; la punition devient « faite »', async () => {
+  const a = await as('prof', `select accueillir_exclu('${EX1}')`); const b = await as('vs2', `select accueillir_exclu('${EX1}')`); const c = await as('vs2', `select accueillir_exclu('${EX1}')`);
+  const x = await un(`select statut, accueil_vs_a > now() - interval '1 minute' recent, accueil_vs_par from punitions where id='${EX1}'`);
+  return !a.ok && b.ok && !c.ok && x.statut === 'faite' && x.recent === true && x.accueil_vs_par === U.vs2; });
+await test('exclusion : non falsifiable (accueil, élève, cours, case « exclusion » posée à la main)', async () => {
+  const a = await as('prof', `insert into punitions(eleve_id, type, motif, cours_id, exclusion_cours, accueil_vs_a) values ('${sarah}', 'Exclusion ponctuelle de cours', 'Fausse', '${K1}', true, now()) returning exclusion_cours, accueil_vs_a`);
+  const id = (await un(`select id from punitions where motif='Fausse'`)).id;
+  const b = await as('prof', `update punitions set accueil_vs_a = now(), accueil_vs_par='${U.prof}' where id='${id}' returning accueil_vs_a`);
+  const c = await as('prof', `update punitions set eleve_id='${adam}' where id='${id}'`); const d = await as('prof', `update punitions set exclusion_cours=true where id='${id}'`);
+  const e = await as('prof2', `insert into punitions(eleve_id, type, motif, cours_id) values ('${sarah}', 'Devoir supplémentaire', 'Pas mon cours', '${K1}')`);
+  const f = await as('prof', `insert into punitions(eleve_id, type, motif, cours_id) values ('${sarah}', 'Devoir supplémentaire', 'Exercices non faits', '${K1}') returning cours_id`);
+  return a.ok && a.res.rows[0].exclusion_cours === false && a.res.rows[0].accueil_vs_a === null && b.ok && b.res.rows[0].accueil_vs_a === null && !c.ok && !d.ok && !e.ok && f.ok && f.res.rows[0].cours_id === K1; });
+
+// Récapitulatif des absences : jeu de données daté (5 et 6 octobre 2026, heure de Paris)
+const coursLe = async (j, h) => (await un(`insert into cours(enseignement_id, debut, fin) select ens_prof, ('${j} ${h}'::timestamp at time zone 'Europe/Paris'), ('${j} ${h}'::timestamp at time zone 'Europe/Paris') + interval '55 minutes' from ids returning id`)).id;
+const R8 = await coursLe('2026-10-05', '08:00'), R9 = await coursLe('2026-10-05', '09:00'), R10 = await coursLe('2026-10-05', '10:00'), R14 = await coursLe('2026-10-05', '14:00'), R6 = await coursLe('2026-10-06', '09:00');
+for (const c of [R8, R9, R10, R14, R6]) await as('vs2', `select ouvrir_appel('${c}')`);
+await db.exec(`begin; select set_config('lc.heure_client', ((select debut from cours where id='${R6}') + interval '12 minutes')::text, true);
+  update presences set statut='retard' where cours_id='${R6}' and eleve_id='${adam}'; commit;`);
+for (const c of [R8, R9, R14]) await as('vs2', `update presences set statut='absent' where cours_id='${c}' and eleve_id='${adam}'`);
+await as('vs2', `select justifier_absences(array(select id from presences where cours_id='${R14}' and eleve_id='${adam}'), true, 'Maladie de l''élève', true)`);
+await as('vs2', `select justifier_absences(array(select id from presences where cours_id='${R8}' and eleve_id='${adam}'), false, 'Motif non recevable', false)`);
+const recap = async (u, extra = '') => as(u, `select * from recap_absences('2026-10-05', '2026-10-06'${extra})`);
+await test('récap absences : demi-journées (brutes, non justifiées, non réglées), heures, retards en minutes, taux', async () => {
+  const r = await recap('vs2'); const a = r.res?.rows?.find(x => x.eleve_id === adam), s2 = r.res?.rows?.find(x => x.eleve_id === sarah);
+  return r.ok && a && a.cours_saisis === 5 && a.heures_absence === 3 && a.demi_journees === 2 && a.dj_non_justifiees === 1 && a.dj_non_reglees === 1
+    && a.retards === 1 && a.retards_non_justifies === 1 && a.minutes_retard === 15 && Number(a.taux_absence) === 60 && a.max_dj_nj_mois === 1 && a.mois_max === '2026-10'
+    && s2 && s2.demi_journees === 0 && s2.cours_saisis === 5 && s2.max_dj_nj_mois === 0 && s2.mois_max === null || JSON.stringify({ err: r.err, a, s2 }); });
+await test('récap absences : réglage « demi-journée complète » (le matin, un cours suivi ne compte plus)', async () => {
+  await db.exec(`update parametres set valeur='"complete"' where cle='absences_demi_journee_mode'`);
+  const r = await recap('vs2'); const a = r.res?.rows?.find(x => x.eleve_id === adam);
+  await db.exec(`update parametres set valeur='"un_cours"' where cle='absences_demi_journee_mode'`);
+  return r.ok && a.demi_journees === 1 && a.dj_non_justifiees === 0 || JSON.stringify(a); });
+await test('récap absences : professeur principal = sa classe ; autre professeur = rien ; élève refusé ; filtre par classe', async () => {
+  const a = await recap('prof2'); const b = await recap('prof'); const c = await recap('eleve');
+  const cl6 = (await un(`select id from classes where nom='6e A'`)).id; const d = await recap('vs2', `, '${cl6}'`);
+  const pp = (await db.query(`select id from classes where prof_principal_id='${U.prof2}'`)).rows.map(x => x.id);
+  return a.ok && a.res.rows.length >= 2 && a.res.rows.every(x => pp.includes(x.classe_id)) && pp.includes(cl5) && b.ok && b.res.rows.length === 0 && !c.ok
+    && d.ok && d.res.rows.length > 0 && d.res.rows.every(x => x.classe_id === cl6) || JSON.stringify({ a: a.res?.rows?.length, b: b.res?.rows, c: c.ok, d: d.res?.rows?.map(x => x.classe_id === cl6), lina }); });
+await test('récap absences : dates à l’envers refusées', async () => { const r = await as('vs2', `select * from recap_absences('2026-10-06', '2026-10-05')`); return !r.ok; });
+await test('suivi de l’absentéisme : réservé à la vie scolaire, dernier suivi repris dans le récapitulatif', async () => {
+  const a = await as('prof2', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'famille_contactee')`);
+  const b = await as('vs2', `insert into suivis_absenteisme(eleve_id, action, commentaire) values ('${adam}', 'famille_contactee', 'Appel à la mère') returning auteur_id`);
+  const c = await as('prof2', 'select * from suivis_absenteisme'); const d = await as('vs2', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'n_importe_quoi')`);
+  const r = await recap('prof2'); const x = r.res?.rows?.find(y => y.eleve_id === adam);
+  const e = await as('vs2', `delete from suivis_absenteisme returning id`);
+  return !a.ok && b.ok && b.res.rows[0].auteur_id === U.vs2 && (!c.ok || c.res.rows.length === 0) && !d.ok && x.dernier_suivi === 'famille_contactee' && (!e.ok || e.res.rows.length === 0); });
+await test('élèves à surveiller : toujours disponible, mêmes colonnes', async () => {
+  const r = await as('vs2', 'select * from eleves_a_surveiller()'); return r.ok && r.res.fields.map(f => f.name).join() === 'eleve_id,retards_periode,demi_journees_mois,non_depots,motifs'; });
+await test('récap rubriques : par élève et rubrique ; « mes saisies » ; professeurs de la classe et principal oui, professeur sans lien non', async () => {
+  const j = `(now() at time zone 'Europe/Paris')::date`;
+  const a = await as('vs2', `select * from recap_rubriques(${j} - 1, ${j})`); const b = await as('vs2', `select * from recap_rubriques(${j} - 1, ${j}, null, true)`);
+  const c = await as('prof', `select * from recap_rubriques(${j} - 1, ${j})`); const d = await as('prof2', `select * from recap_rubriques(${j} - 1, ${j})`);
+  const tot = r => (r.res?.rows || []).reduce((t, x) => t + x.nb, 0);
+  const e = await as('prof3', `select * from recap_rubriques(${j} - 1, ${j})`);
+  return a.ok && tot(a) === 3 && b.ok && tot(b) === 1 && c.ok && tot(c) === 3 && d.ok && tot(d) === 3 && e.ok && tot(e) === 0 || JSON.stringify([tot(a), tot(b), tot(c), tot(d), tot(e)]); });
+await test('récap punitions par type et élèves qui cumulent (exclusions comptées, annulées exclues du cumul)', async () => {
+  const j = `(now() at time zone 'Europe/Paris')::date`;
+  const a = await as('dir', `select * from recap_punitions(${j}, ${j})`); const b = await as('dir', `select * from cumul_punitions(${j}, ${j})`);
+  const ex = a.res?.rows?.find(x => x.type === 'Exclusion ponctuelle de cours'); const ad = b.res?.rows?.find(x => x.eleve_id === adam);
+  const c = await as('eleve', `select * from recap_punitions(${j}, ${j})`);
+  return a.ok && ex && ex.nb >= 1 && ex.faites >= 1 && b.ok && ad && ad.nb_exclusions === 1 && !c.ok || JSON.stringify({ a: a.err, ex, ad }); });
+await test('carnet de correspondance : le personnel écrit, l’élève ne lit pas (phase 2), « vu par la famille » non falsifiable', async () => {
+  const a = await as('prof', `insert into carnet_messages(eleve_id, categorie, objet, texte, lu_famille_a) values ('${sarah}', 'Travail', 'Exercices', 'Exercices 3 et 4 à refaire.', now()) returning auteur_id, lu_famille_a, visible_famille`);
+  const id = (await un(`select id from carnet_messages where objet='Exercices'`)).id;
+  const b = await as('prof', `update carnet_messages set lu_famille_a = now(), texte='Exercices 3, 4 et 5' where id='${id}' returning lu_famille_a, texte`);
+  const c = await as('prof2', `update carnet_messages set texte='Modifié par un autre' where id='${id}' returning id`);
+  const d = await as('eleve', 'select * from carnet_messages'); const e = await as('prof', `delete from carnet_messages where id='${id}' returning id`);
+  const f = await as('prof', `insert into carnet_messages(eleve_id, objet, texte) values ('${sarah}', '', 'Vide')`); const g = await as('prof', `update carnet_messages set eleve_id='${adam}' where id='${id}'`);
+  const h = await as('dir', `delete from carnet_messages where id='${id}' returning id`);
+  return a.ok && a.res.rows[0].auteur_id === U.prof && a.res.rows[0].lu_famille_a === null && a.res.rows[0].visible_famille === true && b.ok && b.res.rows[0].lu_famille_a === null && b.res.rows[0].texte === 'Exercices 3, 4 et 5'
+    && (!c.ok || c.res.rows.length === 0) && (!d.ok || d.res.rows.length === 0) && (!e.ok || e.res.rows.length === 0) && !f.ok && !g.ok && h.ok && h.res.rows.length === 1; });
+await test('droits de la personne connectée : principal (classes), direction (admin)', async () => {
+  const a = await as('prof2', 'select mes_droits_vie_scolaire() d'); const b = await as('dir', 'select mes_droits_vie_scolaire() d');
+  return a.ok && a.res.rows[0].d.admin === false && a.res.rows[0].d.vie_scolaire === false && a.res.rows[0].d.classes_pp.includes(cl5) && b.ok && b.res.rows[0].d.admin === true; });
+await test('2FA : sans code, la vie scolaire ne peut plus noter l’arrivée d’un exclu ni lire le suivi', async () => {
+  const a = await as('vs2', `select * from suivis_absenteisme`, 'aal1'); const b = await as('vs2', `select accueillir_exclu('${EX1}')`, 'aal1');
+  return (!a.ok || a.res.rows.length === 0) && !b.ok && /vie scolaire/.test(b.err); });
+await test('conservation : rubriques, suivis et carnet entrent dans le bilan de purge', async () => {
+  const r = await as('dir', 'select purger_donnees_expirees(false) b'); const v = r.res?.rows?.[0]?.b?.categories?.vie_scolaire || {};
+  return r.ok && 'saisies_rubriques' in v && 'suivis_absenteisme' in v && 'carnet_messages' in v || JSON.stringify(v); });
+
+await test('relecture : un professeur sans lien avec la classe ne lit ni les saisies, ni les compteurs, ni le carnet', async () => {
+  await as('prof', `insert into carnet_messages(eleve_id, objet, texte, visible_famille) values ('${sarah}', 'Interne', 'Note interne', false)`);
+  const a = await as('prof3', 'select * from saisies_rubriques'); const b = await as('prof3', `select * from compteurs_rubriques(array['${sarah}','${adam}']::uuid[])`);
+  const c = await as('prof3', 'select * from carnet_messages'); const d = await as('prof', `select * from carnet_messages where objet='Interne'`);
+  const e = await as('prof2', `select * from saisies_rubriques where eleve_id='${sarah}'`);
+  await db.exec(`delete from carnet_messages where objet='Interne'`);
+  return a.ok && a.res.rows.length === 0 && b.ok && b.res.rows.length === 0 && c.ok && c.res.rows.length === 0 && d.ok && d.res.rows.length === 1 && e.ok && e.res.rows.length >= 2
+    || JSON.stringify([a.res?.rows?.length, b.res?.rows?.length, c.res?.rows?.length, d.res?.rows?.length, e.res?.rows?.length]); });
+await test('relecture : une saisie ne se détache pas de son cours (ni vers « hors cours »)', async () => {
+  const id = (await un(`select id from saisies_rubriques where eleve_id='${adam}' and cours_id='${K1}' limit 1`)).id;
+  const a = await as('prof', `update saisies_rubriques set cours_id = null where id='${id}'`); return !a.ok; });
+await test('relecture : le professeur ne modifie, n’annule ni ne détache son exclusion ; la vie scolaire peut l’annuler', async () => {
+  const a = await as('prof', `update punitions set statut='annulee' where id='${EX1}'`); const b = await as('prof', `update punitions set cours_id=null where id='${EX1}'`);
+  const c = await as('prof', `update punitions set type='Devoir supplémentaire' where id='${EX1}'`);
+  const d = await as('vs2', `update punitions set statut='annulee' where id='${EX1}' returning statut`); await db.exec(`update punitions set statut='faite' where id='${EX1}'`);
+  return !a.ok && !b.ok && !c.ok && d.ok && d.res.rows[0].statut === 'annulee'; });
+await test('relecture : exclusion et rubrique refusées sur un cours annulé ; exclusion refusée hors du jour du cours, rubrique au-delà de 7 jours', async () => {
+  const KA = await nouveauCours('ens_prof', -20, `annule=true`); const KH = await nouveauCours('ens_prof', -2 * 24 * 60); const KV = await nouveauCours('ens_prof', -9 * 24 * 60);
+  const a = await as('prof', `select exclure_de_cours('${KA}', '${sarah}', 'Cours annulé : refus attendu')`); const b = await as('prof', `select basculer_rubrique('${KA}', '${sarah}', '${RUB['Travail non fait']}', true)`);
+  const c = await as('prof', `select exclure_de_cours('${KH}', '${sarah}', 'Avant-hier : refus attendu')`); const d = await as('prof', `select basculer_rubrique('${KH}', '${sarah}', '${RUB['Travail non fait']}', true) r`);
+  const e = await as('prof', `select basculer_rubrique('${KV}', '${sarah}', '${RUB['Travail non fait']}', true)`); const f = await as('vs2', `select basculer_rubrique('${KV}', '${sarah}', '${RUB['Travail non fait']}', false) r`);
+  await db.exec(`delete from saisies_rubriques where cours_id in ('${KH}', '${KV}')`);
+  return !a.ok && !b.ok && !c.ok && d.ok && d.res.rows[0].r === true && !e.ok && f.ok || JSON.stringify([a.err, b.err, c.err, d.err, e.err, f.err]); });
+await test('relecture : un suivi d’absentéisme ne change pas d’élève ; une date de réglage impossible ne bloque pas les compteurs', async () => {
+  const i = await as('vs2', `insert into suivis_absenteisme(eleve_id, action) values ('${adam}', 'signalement') returning id`);
+  const a = await as('vs2', `update suivis_absenteisme set eleve_id='${sarah}' where id='${i.res.rows[0].id}'`);
+  await db.exec(`update parametres set valeur='"2026-13-45"' where cle='rubriques_compteur_depuis'`);
+  const b = await as('prof', `select * from compteurs_rubriques(array['${sarah}']::uuid[])`);
+  await db.exec(`update parametres set valeur='null' where cle='rubriques_compteur_depuis'`);
+  return i.ok && !a.ok && b.ok && b.res.rows.length > 0; });
+await test('étape 9 : nouvelles fonctions fermées aux visiteurs ; fonctions internes fermées à tous', async () => {
+  const r = await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('exclure_de_cours','accueillir_exclu','basculer_rubrique','compteurs_rubriques','recap_absences','recap_rubriques','recap_punitions','cumul_punitions','mes_droits_vie_scolaire','rubriques_depart','demi_journees_absence','eleves_a_surveiller','voit_suivi_eleve')
+    and has_function_privilege('anon', p.oid, 'execute')`);
+  const s = await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('rubriques_depart','demi_journees_absence') and has_function_privilege('authenticated', p.oid, 'execute')`);
   return r.rows.length === 0 && s.rows.length === 0 ? true : r.rows.concat(s.rows).map(x => x.proname).join(','); });
 
 console.log(`\n${n - fails}/${n} tests réussis`);

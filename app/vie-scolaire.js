@@ -10,7 +10,8 @@
   const STATUTS_PUN = [['demandee', 'Demandée'], ['a_faire', 'À faire'], ['faite', 'Faite'], ['non_faite', 'Non faite'], ['annulee', 'Annulée']];
   const TYPES_PREVUE = { absence: 'Absence', rendez_vous: 'Rendez-vous', sortie_pedagogique: 'Sortie pédagogique', autre: 'Autre' };
   const V = { cours: [], ouvert: null, presences: [], corrections: {}, edit: null, editCours: null, recap: null, manquants: [], suivi: [], prevues: [], surveiller: [],
-    coffre: {}, punitions: [], obs: [], seances: [], seanceOuverte: null, classeTel: '', profs: [], groupes: [], membres: {}, editJustif: null };
+    coffre: {}, punitions: [], obs: [], seances: [], seanceOuverte: null, classeTel: '', profs: [], groupes: [], membres: {}, editJustif: null,
+    rubriques: [], rubCours: [], compteurs: {}, depuis: null, punCours: [] };
 
   const css = document.createElement('style');
   css.textContent = `
@@ -33,6 +34,11 @@
     .hl { padding:8px 16px; font-size:13px; font-weight:700; background:#fdeceb; color:var(--rouge); border-bottom:1px solid #f1c3bf; }
     .hl.att { background:#fff4d6; color:#6a4e00; border-color:#f0dca0; }
     .obs-btn { margin-left:6px; font-size:12px; font-weight:700; color:var(--doux); background:none; border:1px solid var(--filet); border-radius:999px; padding:2px 8px; cursor:pointer; }
+    .rubs { display:flex; gap:6px; flex-wrap:wrap; flex-basis:100%; }
+    .rub { font:inherit; font-size:13px; font-weight:700; padding:9px 12px; border-radius:999px; border:2px solid var(--c); background:#fff; color:var(--c); cursor:pointer; touch-action:manipulation; --c:#b26a00; }
+    .rub.positif { --c:#1b7a4b; } .rub.on { background:var(--c); color:#fff; } .rub b { font-weight:800; margin-left:4px; }
+    .cpt { display:inline-block; border-radius:999px; padding:1px 8px; font-size:11.5px; font-weight:700; margin:2px 3px 0 0; background:#fff4d6; color:#6a4e00; }
+    .cpt.seuil { background:#fdeceb; color:var(--rouge); } .cpt.pos { background:#e3f4ea; color:var(--ok); }
     @media (max-width: 640px) {
       .appel .eleve { padding:6px 0; gap:4px; }
       .appel .eleve .n { flex-basis:100%; }
@@ -67,9 +73,10 @@
   const file = () => lire(FILE, []);
   function enfiler(it) {
     let f = file();
-    const avant = f.find(x => x.t === it.t && x.cours === it.cours && x.eleve_id === it.eleve_id);
+    const meme = x => x.t === it.t && x.cours === it.cours && x.eleve_id === it.eleve_id && (x.rubrique || null) === (it.rubrique || null);
+    const avant = f.find(meme);
     if (avant && it.t === 'pres' && avant.statut === it.statut) it.heure = avant.heure;   // compléter une sortie garde l'heure de sortie
-    f = f.filter(x => !(x.t === it.t && x.cours === it.cours && x.eleve_id === it.eleve_id)); f.push(it); ecrire(FILE, f); majBandeau();
+    f = f.filter(x => !meme(x)); f.push(it); ecrire(FILE, f); majBandeau();
   }
   const bandeau = document.createElement('div'); bandeau.className = 'hl'; bandeau.hidden = true;
   document.getElementById('nav').before(bandeau);
@@ -93,13 +100,21 @@
         const r = await sb.rpc('synchroniser_presences', { p_cours: cours, p_changements: l.map(x => ({ eleve_id: x.eleve_id, statut: x.statut, autorise_par: x.autorise_par || '', recupere_par: x.recupere_par || '', heure: x.heure })) });
         if (r.error && estReseau(r.error)) return;
         if (r.error) erreur = r.error.message; else if (r.data && r.data.raison) erreur = r.data.raison;
-        ecrire(FILE, file().filter(x => !(x.t === 'pres' && x.cours === cours)));
+        // on ne retire que ce qui a été envoyé : une saisie faite pendant l'envoi reste dans la file
+        const envoyes = new Set(l.map(x => [x.eleve_id, x.heure, x.statut, x.autorise_par, x.recupere_par].join('|')));
+        ecrire(FILE, file().filter(x => !(x.t === 'pres' && x.cours === cours && envoyes.has([x.eleve_id, x.heure, x.statut, x.autorise_par, x.recupere_par].join('|')))));
       }
       for (const x of file().filter(x => x.t === 'valider')) {
         const r = await sb.rpc('valider_appel', { p_cours: x.cours });
         if (r.error && estReseau(r.error)) return;
         if (r.error) erreur = r.error.message;
         ecrire(FILE, file().filter(y => !(y.t === 'valider' && y.cours === x.cours)));
+      }
+      for (const x of file().filter(x => x.t === 'rub')) {
+        const r = await sb.rpc('basculer_rubrique', { p_cours: x.cours, p_eleve: x.eleve_id, p_rubrique: x.rubrique, p_actif: x.actif });
+        if (r.error && estReseau(r.error)) return;
+        if (r.error) erreur = r.error.message; else if (r.data !== x.actif) erreur = 'une rubrique posée par une autre personne n’a pas pu être retirée (seules elle et la vie scolaire le peuvent)';
+        ecrire(FILE, file().filter(y => !(y.t === 'rub' && y.cours === x.cours && y.eleve_id === x.eleve_id && y.rubrique === x.rubrique && y.actif === x.actif && y.heure === x.heure)));
       }
       dire(erreur ? 'err' : 'ok', erreur ? 'Synchronisation : ' + erreur : 'Saisies faites hors ligne envoyées.');
       if (['appel', 'suivi'].includes(S.tab)) { await chargerCours(); if (V.ouvert) await chargerPresences(); refaire(); }
@@ -109,6 +124,8 @@
   window.addEventListener('offline', majBandeau);
   setInterval(synchroniser, 20000);
   setTimeout(synchroniser, 1500);
+
+  const attentePres = () => file().some(x => x.cours === V.ouvert && x.t !== 'rub');
 
   // ---------- Chargements ----------
   async function chargerProfs() { if (V.profs.length) return; const r = await sb.rpc('liste_professeurs'); if (!r.error) V.profs = r.data || []; }
@@ -143,7 +160,7 @@
       if (x.statut === 'retard') { const c = coursDe(x.cours); p.minutes_retard = Math.max(5, Math.ceil((new Date(x.heure) - new Date(c.debut)) / 300000) * 5); p.estime = true; }
     });
   }
-  async function chargerPresences() {
+  async function chargerPresences(avecRub = true) {
     const r = await sb.from('presences').select('*').eq('cours_id', V.ouvert);
     if (r.error) {
       if (!estReseau(r.error)) dire('err', r.error.message);
@@ -155,7 +172,84 @@
       ecrire('lc_cache_pres_' + V.ouvert, V.presences);
     }
     appliquerFileLocale();
+    if (avecRub) await chargerRub();
   }
+
+  // ---------- Rubriques de l'appel (compteur), punition et exclusion du cours ----------
+  async function chargerRub() {
+    const c = coursDe(V.ouvert); if (!c) return;
+    const ids = [...new Set(V.presences.map(p => p.eleve_id).concat(elevesDuCours(c).map(e => e.id)))];
+    const cle = 'lc_cache_rub_' + V.ouvert;
+    const [r, s, k, p] = await Promise.all([
+      sb.from('rubriques_appel').select('id,libelle,sens,seuil,ordre').eq('actif', true).order('ordre'),
+      sb.from('saisies_rubriques').select('id,rubrique_id,eleve_id,auteur_id').eq('cours_id', V.ouvert),
+      ids.length ? sb.rpc('compteurs_rubriques', { p_eleves: ids }) : { data: [] },
+      sb.from('punitions').select('id,eleve_id,type,motif,exclusion_cours,created_at,accueil_vs_a').eq('cours_id', V.ouvert)]);
+    const err = r.error || s.error || k.error || p.error;
+    if (err) {
+      if (!estReseau(err)) dire('err', err.message);
+      const m = lire(cle, null) || {};
+      V.rubriques = m.rubriques || lire('lc_cache_rubriques', []); V.rubCours = m.rubCours || []; V.compteurs = m.compteurs || {}; V.depuis = m.depuis || null; V.punCours = m.punCours || [];
+      return;
+    }
+    V.rubriques = r.data || []; V.rubCours = s.data || []; V.punCours = p.data || []; V.compteurs = {}; V.depuis = (k.data || [])[0]?.depuis || V.depuis;
+    (k.data || []).forEach(x => { (V.compteurs[x.eleve_id] = V.compteurs[x.eleve_id] || {})[x.rubrique_id] = x.nb; });
+    memoRub();
+  }
+  const memoRub = () => { ecrire('lc_cache_rub_' + V.ouvert, { rubriques: V.rubriques, rubCours: V.rubCours, compteurs: V.compteurs, depuis: V.depuis, punCours: V.punCours }); ecrire('lc_cache_rubriques', V.rubriques); };
+  // État d'une rubrique pour un élève : serveur, corrigé par la saisie en attente d'envoi (hors ligne).
+  function etatRub(eleve, rub) {
+    const pend = file().find(x => x.t === 'rub' && x.cours === V.ouvert && x.eleve_id === eleve && x.rubrique === rub);
+    const serveur = V.rubCours.some(x => x.eleve_id === eleve && x.rubrique_id === rub);
+    const on = pend ? pend.actif : serveur;
+    const nb = ((V.compteurs[eleve] || {})[rub] || 0) + (on === serveur ? 0 : on ? 1 : -1);
+    return { on, nb: Math.max(0, nb), attente: !!pend };
+  }
+  function appliquerRubLocal(eleve, rub, on) {
+    const avant = V.rubCours.some(x => x.eleve_id === eleve && x.rubrique_id === rub);
+    if (on === avant) return;
+    const cpt = V.compteurs[eleve] = V.compteurs[eleve] || {};
+    if (on) { V.rubCours.push({ rubrique_id: rub, eleve_id: eleve }); cpt[rub] = (cpt[rub] || 0) + 1; }
+    else { V.rubCours = V.rubCours.filter(x => !(x.eleve_id === eleve && x.rubrique_id === rub)); cpt[rub] = Math.max(0, (cpt[rub] || 0) - 1); }
+    memoRub();
+  }
+  async function basculerRub(eleve, rub) {
+    const actif = !etatRub(eleve, rub).on;
+    const enAttente = file().some(x => x.t === 'rub' && x.cours === V.ouvert && x.eleve_id === eleve && x.rubrique === rub);
+    if (navigator.onLine && !enAttente) {
+      const r = await sb.rpc('basculer_rubrique', { p_cours: V.ouvert, p_eleve: eleve, p_rubrique: rub, p_actif: actif });
+      if (!r.error) { appliquerRubLocal(eleve, rub, r.data); if (r.data !== actif) dire('err', 'Rubrique posée par une autre personne : seule elle ou la vie scolaire peut la retirer.'); return; }
+      if (!estReseau(r.error)) { dire('err', r.error.message); return; }
+    }
+    enfiler({ t: 'rub', cours: V.ouvert, eleve_id: eleve, rubrique: rub, actif, heure: new Date().toISOString() });
+    synchroniser();
+  }
+  function compteursEleve(id) {
+    const chips = V.rubriques.map(r => { const e = etatRub(id, r.id); if (!e.nb) return '';
+      const cl = r.sens === 'positif' ? 'pos' : r.seuil && e.nb >= r.seuil ? 'seuil' : '';
+      return `<span class="cpt ${cl}"${r.seuil ? ` title="Seuil : ${r.seuil}"` : ''}>${esc(r.libelle)} ${e.nb}${r.sens !== 'positif' && r.seuil ? '/' + r.seuil : ''}${e.attente ? ' ⏳' : ''}</span>`; }).join('');
+    const pun = V.punCours.filter(p => p.eleve_id === id).map(p => p.exclusion_cours
+      ? `<span class="tag err">Exclu du cours à ${heure(p.created_at)}${p.accueil_vs_a ? ' · arrivé en vie scolaire' : ''}</span>` : `<span class="tag vio">${esc(p.type)}</span>`).join('');
+    return chips || pun ? `<div style="margin-top:3px">${chips}${pun}</div>` : '';
+  }
+  function panneauRub(e) {
+    const p = V.edit && V.edit.eleve === e.id ? V.edit.mode : null;
+    if (p === 'rub') return `<div class="edit"><div class="rubs">${V.rubriques.map(r => { const x = etatRub(e.id, r.id);
+        return `<button class="rub ${r.sens} ${x.on ? 'on' : ''}" data-rubt="${r.id}" data-e="${e.id}" aria-pressed="${x.on}">${esc(r.libelle)}<b>${x.nb}</b></button>`; }).join('') || '<span class="petit">Aucune rubrique : la direction les règle dans Récapitulatifs › Réglages.</span>'}</div>
+      <span class="petit" style="flex:1;min-width:160px">Touche pour cocher ou décocher (marche aussi hors ligne). Compteur depuis le ${/^\d{4}-\d{2}-\d{2}$/.test(String(V.depuis)) ? fr(V.depuis) : 'début de la période'}.</span>
+      <button class="b sec" data-pmode="pun">Punition</button><button class="b danger" data-pmode="excl">Exclure du cours</button><button class="b sec" data-pmode="">Fermer</button></div>`;
+    const b = (V.edit && V.edit.b) || {};
+    if (p === 'pun') return `<div class="edit"><input id="v-ptype" placeholder="Type (devoir, retenue…)" list="v-ptypes" style="min-width:150px" value="${esc(b.ptype || '')}"><datalist id="v-ptypes"><option>Devoir supplémentaire</option><option>Retenue</option><option>Excuse écrite</option></datalist>
+      <input id="v-pduree" type="number" min="0.5" step="0.5" placeholder="Heures (retenue)" style="width:130px" value="${esc(b.pduree || '')}"><input id="v-pmotif" placeholder="Motif" style="flex:1;min-width:160px" value="${esc(b.pmotif || '')}">
+      <button class="b" id="v-ok-pun">Donner la punition</button><button class="b sec" data-pmode="rub">Retour</button>
+      <span class="petit" style="flex-basis:100%">Une retenue arrive en « demandée » : la vie scolaire la place sur une séance. Il faut le réseau.</span></div>`;
+    if (p === 'excl') return `<div class="edit" style="background:#fdeceb"><strong style="flex-basis:100%">Exclusion ponctuelle du cours : mesure exceptionnelle.</strong>
+      <span class="petit" style="flex-basis:100%">Fais accompagner l’élève en vie scolaire. Le motif ci-dessous est l’information écrite transmise à la vie scolaire et à la direction. Il faut le réseau (sinon : billet papier, et saisie au retour du réseau).</span>
+      <textarea id="v-xmotif" placeholder="Faits reprochés (au moins 10 caractères)" style="flex:1;min-width:200px;min-height:60px">${esc(b.xmotif || '')}</textarea>
+      <button class="b danger" id="v-ok-excl">Exclure et prévenir la vie scolaire</button><button class="b sec" data-pmode="rub">Retour</button></div>`;
+    return '';
+  }
+
 
   // ---------- Appel ----------
   function vueAppel() {
@@ -221,7 +315,7 @@
         ? `<span class="tag">${LIBELLE[st]}</span>${p && p.id && !c.appel.local ? `<button class="b sec" style="padding:7px 10px" data-corr="${e.id}">Corriger</button>` : ''}`
         : boutons;
       const info = infoPresence(p);
-      return `<div class="eleve"><div class="n"><button class="lien" data-fiche="${e.id}">${esc(nomEleve(e))}</button>${valide ? '' : `<button class="obs-btn" data-obs="${e.id}">＋ obs.</button>`}${info ? '<br>' + info : ''}</div><div class="sts">${actions}</div>${edit}</div>`;
+      return `<div class="eleve"><div class="n"><button class="lien" data-fiche="${e.id}">${esc(nomEleve(e))}</button><button class="obs-btn" data-rub="${e.id}" title="Rubriques, punition, exclusion">＋ rubrique</button>${valide ? '' : `<button class="obs-btn" data-obs="${e.id}">＋ obs.</button>`}${info ? '<br>' + info : ''}${compteursEleve(e.id)}</div><div class="sts">${actions}</div>${edit}${panneauRub(e)}</div>`;
     }).join('');
     const recap = V.recap ? `<div class="msg ok"><strong>Appel validé${V.recap.local ? ' (hors ligne, envoi au retour du réseau)' : ''}.</strong> Présents : ${V.recap.presents} · Absents : ${V.recap.absents} · Retards : ${V.recap.retards} · Sorties : ${V.recap.sorties} · Dispensés : ${V.recap.dispenses}</div>` : '';
     const titre = `${esc(cl)}${c.groupe_id ? ' (' + esc(nomGroupe(c.groupe_id)) + ')' : ''} · ${esc(ma)} · ${heure(c.debut)}`;
@@ -232,7 +326,7 @@
   }
 
   async function changerStatut(eleve, champs) {
-    if (navigator.onLine && !file().some(x => x.cours === V.ouvert)) {
+    if (navigator.onLine && !attentePres()) {
       const r = await sb.from('presences').update(champs).eq('cours_id', V.ouvert).eq('eleve_id', eleve);
       if (!r.error) return true;
       if (!estReseau(r.error)) { dire('err', r.error.message); return false; }
@@ -242,7 +336,7 @@
     return true;
   }
   async function apresChangement() {
-    if (navigator.onLine && !file().some(x => x.cours === V.ouvert)) await chargerPresences();
+    if (navigator.onLine && !attentePres()) await chargerPresences(false);
     else { appliquerFileLocale(); ecrire('lc_cache_pres_' + V.ouvert, V.presences); synchroniser(); }
     refaire();
   }
@@ -266,7 +360,7 @@
     const valider = $('#v-valider'); if (valider) valider.onclick = async () => {
       valider.disabled = true;
       const c = coursDe(V.ouvert); const cnt = k => V.presences.filter(p => p.statut === k).length;
-      if (navigator.onLine && !file().some(x => x.cours === V.ouvert)) {
+      if (navigator.onLine && !attentePres()) {
         const r = await sb.rpc('valider_appel', { p_cours: V.ouvert });
         if (!r.error) { V.recap = r.data; S.message = null; await chargerCours(); await chargerPresences(); return refaire(); }
         if (!estReseau(r.error)) { dire('err', r.error.message); return refaire(); }
@@ -282,6 +376,31 @@
       S.message = null; V.edit = st === 'sortie' ? { eleve: id, mode: 'sortie' } : null; await apresChangement();
     });
     document.querySelectorAll('[data-obs]').forEach(b => b.onclick = () => { V.edit = { eleve: b.dataset.obs, mode: 'obs' }; refaire(); });
+    document.querySelectorAll('[data-rub]').forEach(b => b.onclick = () => { V.edit = V.edit && V.edit.eleve === b.dataset.rub && V.edit.mode === 'rub' ? null : { eleve: b.dataset.rub, mode: 'rub' }; S.message = null; refaire(); });
+    document.querySelectorAll('[data-pmode]').forEach(b => b.onclick = () => { V.edit = b.dataset.pmode ? { eleve: V.edit.eleve, mode: b.dataset.pmode } : null; refaire(); });
+    document.querySelectorAll('[data-rubt]').forEach(b => b.onclick = async () => { b.disabled = true; S.message = null; await basculerRub(b.dataset.e, b.dataset.rubt); refaire(); });
+    const po = $('#v-ok-pun'); if (po) po.onclick = async () => {
+      const type = $('#v-ptype').value.trim(), motif = $('#v-pmotif').value.trim();
+      V.edit.b = { ptype: type, pduree: $('#v-pduree').value, pmotif: motif };   // gardé si l'enregistrement échoue
+      if (!type || !motif) { dire('err', 'Indique le type et le motif de la punition.'); return refaire(); }
+      const row = { eleve_id: V.edit.eleve, cours_id: V.ouvert, nature: 'punition', type, motif };
+      if (/retenue/i.test(type)) { const h = parseFloat(($('#v-pduree').value || '').replace(',', '.')); if (!(h > 0)) { dire('err', 'Pour une retenue, indique le nombre d’heures.'); return refaire(); } row.duree_heures = h; }
+      po.disabled = true;
+      const r = await sb.from('punitions').insert(row);
+      if (r.error) dire('err', estReseau(r.error) ? 'Pas de connexion : la punition n’est pas enregistrée, réessaie au retour du réseau.' : r.error.message);
+      else { dire('ok', /retenue/i.test(type) ? 'Retenue demandée : la vie scolaire la place sur une séance.' : 'Punition enregistrée (visible dans Punitions et dans la fiche de l’élève).'); V.edit = null; await chargerRub(); }
+      refaire();
+    };
+    const xo = $('#v-ok-excl'); if (xo) xo.onclick = async () => {
+      const motifX = $('#v-xmotif').value; V.edit.b = { xmotif: motifX };
+      if (motifX.trim().length < 10) { dire('err', 'Décris les faits (au moins 10 caractères) : c’est l’information écrite due à la vie scolaire et à la direction.'); return refaire(); }
+      if (!navigator.onLine) { dire('err', 'Pas de connexion : envoie l’élève accompagné en vie scolaire avec un billet, et saisis l’exclusion dès le retour du réseau.'); return refaire(); }
+      xo.disabled = true;
+      const r = await rpc('exclure_de_cours', { p_cours: V.ouvert, p_eleve: V.edit.eleve, p_motif: motifX });
+      if (!r.error) { dire('ok', 'Exclusion enregistrée : la vie scolaire la voit dans « Suivi du jour ». Fais accompagner l’élève en vie scolaire.'); V.edit = null; await chargerRub(); }
+      refaire();
+    };
+
     document.querySelectorAll('[data-corr]').forEach(b => b.onclick = () => { V.edit = { eleve: b.dataset.corr, mode: 'corriger' }; S.message = null; refaire(); });
     const so = $('#v-ok-sortie'); if (so) so.onclick = async () => {
       await changerStatut(V.edit.eleve, { autorise_par: $('#v-aut').value.trim() || null, recupere_par: $('#v-rec').value.trim() || null });
@@ -322,7 +441,7 @@
       const det = p.statut === 'retard' ? `${p.minutes_retard} min` : p.statut === 'sortie' ? `autorisé : ${esc(p.autorise_par || '—')} · récupéré par : ${esc(p.recupere_par || '—')}` : '';
       const justif = ['absent', 'retard'].includes(p.statut)
         ? (p.justifiee ? `<span class="tag ok">Justifiée${p.justificatif_recu ? ' · justificatif' : ''}</span>` : `<span class="tag err">Non justifiée</span> <button class="lien" data-justif="${p.id}">Justifier</button>`) : '';
-      const form = V.editJustif === p.id ? `<tr><td colspan="6"><div class="edit"><input id="j-motif" placeholder="Motif (maladie, transport…)" style="flex:1;min-width:160px"><label class="petit"><input type="checkbox" id="j-recu"> justificatif reçu</label><button class="b" id="j-ok">Justifier</button></div></td></tr>` : '';
+      const form = V.editJustif === p.id ? `<tr><td colspan="6"><div class="edit"><input id="j-motif" list="lc-motifs" placeholder="Motif (maladie, transport…)" style="flex:1;min-width:160px"><label class="petit"><input type="checkbox" id="j-recu"> justificatif reçu</label><button class="b" id="j-ok">Justifier</button></div></td></tr>` : '';
       return `<tr><td>${p.heure_evenement ? heure(p.heure_evenement) : ''}</td><td><button class="lien" data-fiche="${e.id}">${esc(nomEleve(e))}</button></td><td>${esc(nomClasse(e.classe_id))}</td><td>${esc(nomMatiere(c.enseignements.matiere_id))}</td><td><strong>${LIBELLE[p.statut]}</strong> ${det} ${p.motif ? '<span class="petit">' + esc(p.motif) + '</span>' : ''}</td><td>${justif}</td></tr>${form}`; }).join('');
     const pv = V.prevues.map(a => { const e = eleveParId(a.eleve_id); return `<tr><td>${heure(a.debut)}–${heure(a.fin)}</td><td>${e ? `<button class="lien" data-fiche="${e.id}">${esc(nomEleve(e))}</button>` : '—'}</td><td>${TYPES_PREVUE[a.type] || a.type}</td><td>${esc(a.motif)}</td></tr>`; }).join('');
     const ws = V.surveiller.slice(0, 8).map(w => { const e = eleveParId(w.eleve_id); if (!e) return '';
@@ -490,7 +609,7 @@
   document.addEventListener('click', e => { const b = e.target.closest('#nav button'); if (b && LOAD[b.dataset.k]) V['pret_' + b.dataset.k] = false; }, true);
   const aller = k => { S.tab = k; S.message = null; V['pret_' + k] = false; dessiner(); };
 
-  window.LCVS = { V, LOAD, insererOnglet, aller, outils: { heure, jourParis, jourFr, nomEleve, eleveParId, lire, ecrire, estReseau, rpc, refaire, lienFiche, LIBELLE, STATUTS, TYPES_OBS, ECHELLE, TYPES_PREVUE, heuresTxt, chargerCours } };
+  window.LCVS = { V, LOAD, insererOnglet, aller, outils: { heure, jourParis, jourFr, nomEleve, eleveParId, lire, ecrire, estReseau, rpc, refaire, lienFiche, LIBELLE, STATUTS, TYPES_OBS, ECHELLE, TYPES_PREVUE, heuresTxt, chargerCours, STATUTS_PUN } };
   window.__LC.V = V;
   majBandeau();
 })();

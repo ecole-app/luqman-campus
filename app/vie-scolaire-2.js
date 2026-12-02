@@ -25,7 +25,7 @@
     if (!W.ficheId) { W.fiche = null; return; }
     const id = W.ficheId;
     const [p, o, u, t, i, f, a] = await Promise.all([
-      sb.from('presences').select('id,statut,heure_evenement,minutes_retard,justifiee,justificatif_recu,motif,autorise_par,recupere_par,saisie_hors_ligne,cours(debut,enseignements(matiere_id))').eq('eleve_id', id).neq('statut', 'present'),
+      sb.from('presences').select('id,statut,heure_evenement,minutes_retard,justifiee,justificatif_recu,justifie_a,motif,autorise_par,recupere_par,saisie_hors_ligne,cours(debut,enseignements(matiere_id))').eq('eleve_id', id).neq('statut', 'present'),
       sb.from('observations').select('*').eq('eleve_id', id).order('created_at', { ascending: false }),
       sb.from('punitions').select('*').eq('eleve_id', id).order('created_at', { ascending: false }),
       sb.from('coffre_telephone').select('*').eq('eleve_id', id).order('jour', { ascending: false }),
@@ -52,7 +52,7 @@
       const just = ['absent', 'retard'].includes(p.statut);
       return `<tr><td>${just && !p.justifiee ? `<input type="checkbox" data-sel="${p.id}" ${W.selJustif.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${jourFr(p.cours.debut)} ${heure(p.cours.debut)}</td><td>${esc(nomMatiere(p.cours.enseignements?.matiere_id))}</td>
         <td><strong>${LIBELLE[p.statut]}</strong>${p.statut === 'retard' ? ' ' + p.minutes_retard + ' min' : ''}${p.statut === 'sortie' ? ` · ${esc(p.autorise_par || '—')} / ${esc(p.recupere_par || '—')}` : ''}</td>
-        <td>${esc(p.motif || '')}</td><td>${just ? (p.justifiee ? `<span class="tag ok">Justifiée${p.justificatif_recu ? ' · justificatif' : ''}</span>` : '<span class="tag err">Non justifiée</span>') : ''}</td></tr>`; }).join('');
+        <td>${esc(p.motif || '')}</td><td>${just ? (p.justifiee ? `<span class="tag ok">Justifiée${p.justificatif_recu ? ' · justificatif' : ''}</span>` : p.justifie_a ? '<span class="tag err">Non justifiée (réglée)</span>' : '<span class="tag att">À régler</span>') : ''}</td></tr>`; }).join('');
     const prev = F.prevues.map(a => `<tr><td>${jourFr(a.debut)} ${heure(a.debut)} → ${jourFr(a.fin)} ${heure(a.fin)}</td><td>${TYPES_PREVUE[a.type] || a.type}</td><td>${esc(a.motif)}${a.justificatif_recu ? ' <span class="tag ok">justificatif</span>' : ''}</td>
       <td>${a.annulee ? '<span class="tag">Annulée</span>' : `<button class="b danger" data-annprev="${a.id}">Annuler</button>`}</td></tr>`).join('');
     const obs = F.obs.map(o => `<tr><td>${jourFr(o.created_at)}</td><td>${esc((TYPES_OBS.find(t => t[0] === o.type) || [])[1] || o.type)}${o.confidentielle ? ' <span class="tag vio">Confidentielle</span>' : ''}</td><td>${esc(o.texte)}</td></tr>`).join('');
@@ -66,7 +66,7 @@
       <p class="doux">Demi-journées d’absence : <strong>${total.dj}</strong> (dont ${total.djNJ} non justifiées) · Retards : <strong>${total.retards}</strong> · Punitions : ${F.pun.length - sanctions} · Sanctions : ${sanctions} · Téléphones non déposés : ${tel}</p>
       <div class="tablewrap"><table><tr><th>Période</th><th>Demi-journées</th><th>Non justifiées</th><th>Heures manquées</th><th>Retards</th><th>Sorties</th><th>Dispenses</th></tr>${tb}</table></div></div>
       <div class="carte"><h2>Absences, retards, sorties</h2>
-      ${ev ? `<div class="edit" style="margin-bottom:8px"><span class="petit">Cocher puis :</span><input id="f-jmotif" placeholder="Motif (maladie, transport…)" style="flex:1;min-width:150px"><label class="petit"><input type="checkbox" id="f-jrecu"> justificatif reçu</label><button class="b" id="f-justifier">Justifier la sélection</button></div>
+      ${ev ? `<div class="edit" style="margin-bottom:8px"><span class="petit">Cocher puis :</span><input id="f-jmotif" list="lc-motifs" placeholder="Motif (maladie, transport…)" style="flex:1;min-width:150px"><label class="petit"><input type="checkbox" id="f-jrecu"> justificatif reçu</label><button class="b" id="f-justifier">Justifier la sélection</button><button class="b danger" id="f-nonjustifier" title="Motif non recevable : l’absence est réglée mais reste non justifiée">Non justifiée</button></div>
         <div class="tablewrap"><table><tr><th></th><th>Cours</th><th>Matière</th><th>Statut</th><th>Motif</th><th>Justification</th></tr>${ev}</table></div>` : '<p class="doux">Rien depuis le début de l’année.</p>'}</div>
       <div class="carte"><h2>Absences prévues</h2><div class="barre">
         <select id="a-type">${Object.entries(TYPES_PREVUE).map(([k, l]) => opt(k, l)).join('')}</select>
@@ -86,6 +86,13 @@
       if (!W.selJustif.size) { dire('err', 'Coche au moins une absence ou un retard.'); return refaire(); }
       const r = await rpc('justifier_absences', { p_presences: [...W.selJustif], p_justifiee: true, p_motif: $('#f-jmotif').value, p_justificatif: $('#f-jrecu').checked });
       if (!r.error) { dire('ok', `${r.data} absence(s) ou retard(s) justifié(s).`); W.selJustif = new Set(); }
+      await chargerFiche(); refaire();
+    };
+    const nj = $('#f-nonjustifier'); if (nj) nj.onclick = async () => {
+      if (!W.selJustif.size) { dire('err', 'Coche au moins une absence ou un retard.'); return refaire(); }
+      const m = $('#f-jmotif').value.trim(); if (!m) { dire('err', 'Indique pourquoi le motif n’est pas recevable.'); return refaire(); }
+      const r = await rpc('justifier_absences', { p_presences: [...W.selJustif], p_justifiee: false, p_motif: m, p_justificatif: $('#f-jrecu').checked });
+      if (!r.error) { dire('ok', `${r.data} absence(s) ou retard(s) réglé(s) comme non justifié(s).`); W.selJustif = new Set(); }
       await chargerFiche(); refaire();
     };
     const a = $('#a-ajout'); if (a) a.onclick = async () => {

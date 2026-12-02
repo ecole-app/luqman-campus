@@ -97,5 +97,12 @@ revoke all on public.suivi_cahier, public.fiches_fichiers, public.verifications_
 revoke execute on function public.marquer_cahier(uuid, uuid, boolean, boolean), public.suivi_cahier_cours(uuid), public.devoirs_semaine(date, date, uuid),
   public.veille_programmes(), public.enregistrer_verification_programmes(text) from anon;
 
+-- ---- Étape 9 ----
+revoke execute on function public.exclure_de_cours(uuid, uuid, text), public.accueillir_exclu(uuid),
+  public.basculer_rubrique(uuid, uuid, uuid, boolean), public.compteurs_rubriques(uuid[]),
+  public.recap_absences(date, date, uuid), public.recap_rubriques(date, date, uuid, boolean),
+  public.recap_punitions(date, date), public.cumul_punitions(date, date), public.mes_droits_vie_scolaire(), public.voit_suivi_eleve(uuid) from anon;
+revoke all on public.rubriques_appel, public.saisies_rubriques, public.suivis_absenteisme, public.carnet_messages from anon;
+
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;

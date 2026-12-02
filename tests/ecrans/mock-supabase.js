@@ -25,7 +25,16 @@
    ['EPS', '6e', 'Éducation physique et sportive — cycle 3', 'BO n° 31 du 30-7-2020', 2016, 2026], ['EPS', '6e', 'Éducation physique et sportive — cycle 3 (nouveau programme)', 'BO n° 22 du 28-5-2026', 2027, null],
    ['MA', '6e', 'Mathématiques — cycle 3', 'BO n° 16 du 17-4-2025', 2025, null]].forEach(([d, n, l, r, deb, fin]) => DB.programmes_officiels.push({ id: uid(), discipline: d, niveau: n, libelle: l, reference: r, rentree_debut: deb, rentree_fin: fin, officiel: true, actif: true, url: 'https://eduscol.education.gouv.fr/4362/enseigner-au-cycle-4', note: null, verifie_le: '2026-11-29' }));
   Object.assign(DB, { fiches_fichiers: [], suivi_cahier: [], verifications_programmes: [], user_roles: [] });
-  const HOOKS = { sequences: o => { o.statut = o.statut || 'brouillon'; o.competences = o.competences || []; o.created_at = now(); return o; },
+  // Étape 9 : rubriques de l'appel, suivi de l'absentéisme, carnet de correspondance
+  Object.assign(DB, { rubriques_appel: [['Oubli de matériel', 'negatif', 3], ['Travail non fait', 'negatif', 3], ['Leçon non apprise', 'negatif', 3], ['Carnet oublié', 'negatif', 3], ['Tenue de sport oubliée', 'negatif', 3],
+    ['Encouragement', 'positif', null], ['Participation active', 'positif', null], ['Entraide', 'positif', null], ['Progrès', 'positif', null]].map(([libelle, sens, seuil], i) => ({ id: uid(), libelle, sens, seuil, ordre: i + 1, actif: true })),
+    saisies_rubriques: [], suivis_absenteisme: [], carnet_messages: [] });
+  DB.parametres.push({ cle: 'rubriques_compteur_depuis', valeur: null }, { cle: 'absences_demi_journees_seuil', valeur: 4 }, { cle: 'absences_demi_journees_alerte_forte', valeur: 10 }, { cle: 'absences_demi_journee_mode', valeur: 'un_cours' }, { cle: 'exclusion_delai_accueil_min', valeur: 10 });
+  const jourP = () => new Date().toLocaleDateString('sv', { timeZone: 'Europe/Paris' });
+  const HOOKS = { saisies_rubriques: o => { const r = DB.rubriques_appel.find(x => x.id === o.rubrique_id); if (!o.cours_id && r && r.sens === 'negatif' && DB.__droitsVS && !DB.__droitsVS.vie_scolaire) throw new Error('Hors d’un cours, seule la vie scolaire saisit une rubrique de ce type'); o.jour = jourP(); return o; },
+    carnet_messages: o => { if (o.visible_famille === undefined) o.visible_famille = true; o.lu_famille_a = null; return o; },
+    rubriques_appel: o => { if (DB.rubriques_appel.some(x => x.libelle.trim().toLowerCase() === String(o.libelle).trim().toLowerCase())) throw new Error('duplicate key value violates unique constraint'); if (o.actif === undefined) o.actif = true; if (!o.sens) o.sens = 'negatif'; return o; },
+    sequences: o => { o.statut = o.statut || 'brouillon'; o.competences = o.competences || []; o.created_at = now(); return o; },
     fiches: o => { o.documents = o.documents || []; o.partagee = !!o.partagee; o.auteur_nom = 'Prof test'; const e = DB.enseignements.find(x => x.id === o.enseignement_id); if (e) { o.matiere_id = e.matiere_id; o.niveau = DB.classes.find(c => c.id === e.classe_id).niveau; } return o; },
     programmes_officiels: o => { o.officiel = false; o.actif = true; return o; },
     competences: o => { if (o.actif === undefined) o.actif = true; return o; }, evaluations: o => { const p = DB.periodes.find(x => o.date_eval >= x.debut && o.date_eval <= x.fin); if (!p) throw new Error('Aucune période ne couvre cette date'); o.periode_id = p.id; return o; } };
@@ -77,7 +86,8 @@
       (window.__lectures = window.__lectures || []).push(this.t);
       if (offline()) return { data: null, error: ERR };
       const T = DB[this.t]; if (!T) return { data: null, error: { message: 'table inconnue ' + this.t } };
-      if (this.op === 'insert') { this.rows.forEach(r => T.push(HOOK_(this.t, { id: uid(), created_at: now(), statut: this.t === 'punitions' ? (/retenue/i.test(r.type) ? 'demandee' : 'a_faire') : undefined, annulee: false, ...r, arrivee_a: this.t === 'passages_infirmerie' ? now() : r.arrivee_a }))); return { data: null, error: null }; }
+      if (this.op === 'insert') { try { this.rows.map(r => HOOK_(this.t, { ...r })); } catch (e) { return { data: null, error: { message: e.message } }; }
+        this.rows.forEach(r => T.push(HOOK_(this.t, { id: uid(), created_at: now(), statut: this.t === 'punitions' ? (/retenue/i.test(r.type) ? 'demandee' : 'a_faire') : undefined, annulee: false, ...r, arrivee_a: this.t === 'passages_infirmerie' ? now() : r.arrivee_a }))); return { data: null, error: null }; }
       const emb = T.map(r => embed(r, this.sel));
       const ok = emb.map((r, i) => this.f.every(f => f(r)) ? i : -1).filter(i => i >= 0);
       if (this.op === 'update') { ok.forEach(i => { Object.assign(T[i], this.vals); if (this.t === 'presences' && this.vals.statut) T[i].heure_evenement = this.vals.statut === 'present' ? null : now(); if (this.vals.statut === 'retard') T[i].minutes_retard = 15; }); return { data: ok.map(i => T[i]), error: null }; }
@@ -110,7 +120,7 @@
     appels_manquants() { return []; },
     eleves_a_surveiller() { const e = DB.eleves[0]; return [{ eleve_id: e.id, retards_periode: 4, demi_journees_mois: 1, non_depots: 0, motifs: ['retards'] }]; },
     stats_absenteisme() { return DB.classes.map(c => ({ classe_id: c.id, classe: c.nom, saisies: 16, absences: 2, non_justifiees: 1, retards: 1, taux_absence: 12.5 })); },
-    justifier_absences({ p_presences, p_motif, p_justificatif }) { let n = 0; DB.presences.filter(p => p_presences.includes(p.id)).forEach(p => { p.justifiee = true; p.motif = p_motif || p.motif; p.justificatif_recu = p_justificatif; n++; }); return n; },
+    justifier_absences({ p_presences, p_justifiee, p_motif, p_justificatif }) { let n = 0; DB.presences.filter(p => p_presences.includes(p.id)).forEach(p => { p.justifiee = p_justifiee !== false; p.justifie_a = now(); p.motif = p_motif || p.motif; p.justificatif_recu = p_justificatif; n++; }); return n; },
     annuler_cours({ p_cours, p_annule, p_motif }) { if (p_annule && !p_motif.trim()) throw new Error('Indique le motif de l’annulation'); Object.assign(DB.cours.find(c => c.id === p_cours), { annule: p_annule, motif_annulation: p_annule ? p_motif : null }); return null; },
     remplacer_cours({ p_cours, p_prof }) { DB.cours.find(c => c.id === p_cours).remplacant_id = p_prof; return null; },
     liste_professeurs() { return [{ id: 'p1', nom: 'Benali', prenom: 'Karim' }, { id: 'p2', nom: 'Martin', prenom: 'Julie' }]; },
@@ -120,6 +130,39 @@
     restituer_telephone({ p_eleve }) { DB.coffre_telephone.filter(x => x.eleve_id === p_eleve).forEach(x => x.restitue_a = now()); return null; },
     signaler_non_depot({ p_eleve }) { DB.coffre_telephone.push({ id: uid(), eleve_id: p_eleve, jour: new Date().toLocaleDateString('sv', { timeZone: 'Europe/Paris' }), non_depose: true }); return { total: 1, seuil: 3, sanction_a_prevoir: false }; },
   };
+
+  // ---- Étape 9 : rubriques, exclusion de cours, récapitulatifs (règles simplifiées du serveur) ----
+  const djDe = iso => new Date(iso).toLocaleDateString('sv', { timeZone: 'Europe/Paris' }) + (new Date(iso).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }) < '12:30' ? 'M' : 'A');
+  Object.assign(RPC, {
+    mes_droits_vie_scolaire() { return DB.__droitsVS || { admin: true, vie_scolaire: true, personnel: true, classes_pp: [] }; },
+    basculer_rubrique({ p_cours, p_eleve, p_rubrique, p_actif }) {
+      const i = DB.saisies_rubriques.findIndex(x => x.cours_id === p_cours && x.eleve_id === p_eleve && x.rubrique_id === p_rubrique);
+      if (p_actif && i < 0) { if (!DB.rubriques_appel.find(r => r.id === p_rubrique && r.actif)) throw new Error('Rubrique inconnue ou retirée'); DB.saisies_rubriques.push({ id: uid(), cours_id: p_cours, eleve_id: p_eleve, rubrique_id: p_rubrique, jour: jourP(), created_at: now() }); }
+      if (!p_actif && i >= 0) DB.saisies_rubriques.splice(i, 1);
+      return DB.saisies_rubriques.some(x => x.cours_id === p_cours && x.eleve_id === p_eleve && x.rubrique_id === p_rubrique); },
+    compteurs_rubriques({ p_eleves }) { const m = {}; DB.saisies_rubriques.filter(x => p_eleves.includes(x.eleve_id)).forEach(x => { const k = x.eleve_id + '|' + x.rubrique_id; m[k] = (m[k] || 0) + 1; });
+      return Object.entries(m).map(([k, nb]) => ({ eleve_id: k.split('|')[0], rubrique_id: k.split('|')[1], nb, depuis: '2026-12-01' })); },
+    exclure_de_cours({ p_cours, p_eleve, p_motif }) {
+      if (String(p_motif || '').trim().length < 10) throw new Error('Décris les faits (au moins 10 caractères) : c’est l’information écrite due à la vie scolaire et à la direction.');
+      if (DB.punitions.some(p => p.cours_id === p_cours && p.eleve_id === p_eleve && p.exclusion_cours)) throw new Error('Cet élève est déjà exclu de ce cours.');
+      const id = uid(); DB.punitions.push({ id, eleve_id: p_eleve, nature: 'punition', type: 'Exclusion ponctuelle de cours', motif: p_motif.trim(), statut: 'a_faire', cours_id: p_cours, exclusion_cours: true, accueil_vs_a: null, created_at: now() }); return id; },
+    accueillir_exclu({ p_punition }) { const p = DB.punitions.find(x => x.id === p_punition && x.exclusion_cours && !x.accueil_vs_a); if (!p) throw new Error('Exclusion introuvable ou élève déjà accueilli'); p.accueil_vs_a = now(); p.statut = 'faite'; return null; },
+    recap_absences({ p_debut, p_fin, p_classe }) {
+      if (p_fin < p_debut) throw new Error('La date de fin précède la date de début');
+      return DB.eleves.filter(e => !e.deleted_at && (!p_classe || e.classe_id === p_classe)).map(e => {
+        const l = DB.presences.filter(p => p.eleve_id === e.id).map(p => ({ p, c: DB.cours.find(c => c.id === p.cours_id) })).filter(x => x.c && !x.c.annule);
+        const abs = l.filter(x => x.p.statut === 'absent'), dj = new Set(abs.map(x => djDe(x.c.debut))), nj = new Set(abs.filter(x => !x.p.justifiee).map(x => djDe(x.c.debut))), nr = new Set(abs.filter(x => !x.p.justifiee && !x.p.justifie_a).map(x => djDe(x.c.debut)));
+        const ret = l.filter(x => x.p.statut === 'retard'), su = DB.suivis_absenteisme.filter(s => s.eleve_id === e.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+        return { eleve_id: e.id, classe_id: e.classe_id, cours_saisis: l.length, heures_absence: abs.length, demi_journees: dj.size, dj_non_justifiees: nj.size, dj_non_reglees: nr.size, retards: ret.length,
+          retards_non_justifies: ret.filter(x => !x.p.justifiee).length, minutes_retard: ret.reduce((t, x) => t + (x.p.minutes_retard || 0), 0), taux_absence: l.length ? Math.round(1000 * abs.length / l.length) / 10 : null,
+          max_dj_nj_mois: nj.size, mois_max: nj.size ? [...nj][0].slice(0, 7) : null, dernier_suivi: su ? su.action : null, dernier_suivi_le: su ? su.created_at : null }; }); },
+    recap_rubriques({ p_classe }) { const m = {}; DB.saisies_rubriques.forEach(x => { const e = DB.eleves.find(y => y.id === x.eleve_id); if (!e || (p_classe && e.classe_id !== p_classe)) return; const k = x.eleve_id + '|' + x.rubrique_id; m[k] = m[k] || { eleve_id: x.eleve_id, classe_id: e.classe_id, rubrique_id: x.rubrique_id, nb: 0 }; m[k].nb++; }); return Object.values(m); },
+    recap_punitions() { const m = {}; DB.punitions.forEach(p => { const k = p.nature + '|' + p.type; const o = m[k] = m[k] || { nature: p.nature || 'punition', type: p.type, nb: 0, el: new Set(), a_faire: 0, faites: 0, non_faites: 0, annulees: 0 };
+      o.nb++; o.el.add(p.eleve_id); if (['demandee', 'a_faire'].includes(p.statut)) o.a_faire++; if (p.statut === 'faite') o.faites++; if (p.statut === 'non_faite') o.non_faites++; if (p.statut === 'annulee') o.annulees++; });
+      return Object.values(m).map(o => ({ ...o, eleves: o.el.size, el: undefined })); },
+    cumul_punitions() { const m = {}; DB.punitions.filter(p => p.statut !== 'annulee').forEach(p => { const o = m[p.eleve_id] = m[p.eleve_id] || { eleve_id: p.eleve_id, nb_punitions: 0, nb_sanctions: 0, nb_exclusions: 0, nb_retenues: 0, heures_retenue: 0 };
+      if (p.nature === 'sanction') o.nb_sanctions++; else o.nb_punitions++; if (p.exclusion_cours) o.nb_exclusions++; if (/retenue/i.test(p.type)) { o.nb_retenues++; o.heures_retenue += Number(p.duree_heures || 0); } }); return Object.values(m); },
+  });
 
   // ---- Étape 3 : notes et compétences (mêmes règles que le serveur) ----
   const calcMoy = (classe, periode) => {

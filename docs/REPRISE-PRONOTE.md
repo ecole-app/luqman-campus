@@ -2,11 +2,11 @@
 
 Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seule, aucune donnée relevée), le 1-12-2026. La version complète est le client Pronote (logiciel) : d'autres fonctions y existent, à regarder plus tard. Ne figurent ici que les fonctions **absentes ou partielles** dans Campus.
 
-## Étape 9 — Vie scolaire (priorité : le suivi des absences est un point majeur du collège)
+## Étape 9 — Vie scolaire (priorité : le suivi des absences est un point majeur du collège) — fait le 2-12-2026 (migration 0023, voir JOURNAL)
 - **Rubriques de la feuille d'appel** réglables par la direction (oubli de matériel, travail non fait, leçon non apprise, défaut de carnet…), avec un **compteur visible** à côté de chaque élève pendant l'appel. Le compteur part d'une date de début réglable (par défaut : début de la période).
 - **Encouragements et valorisations** (le positif), saisis par les professeurs comme par la vie scolaire.
 - **Punition et exclusion de cours** directement depuis l'appel.
-- **Récapitulatif des absences renforcé** : filtres (non réglées, non justifiées, au-delà de N demi-journées, période), demi-journées brutes et justifiées, taux d'absence, retards en minutes, par élève, classe et période, export. Repère légal : signalement au-delà de 4 demi-journées non justifiées dans le mois (code de l'éducation, art. L. 131-8, à vérifier lors de l'étape).
+- **Récapitulatif des absences renforcé** : filtres (non réglées, non justifiées, au-delà de N demi-journées, période), demi-journées brutes et justifiées, taux d'absence, retards en minutes, par élève, classe et période, export. Repère légal vérifié : à partir de 4 demi-journées d'absence sans motif légitime ni excuse valable dans le mois, le chef d'établissement saisit l'autorité académique (code de l'éducation, art. L. 131-8, qui fixe aussi les 5 motifs réputés légitimes).
 - **Récapitulatif des rubriques** de l'appel (par classe et période, filtre « dont je suis l'auteur ») et **tableau des punitions et sanctions par type** : peu de travail une fois les compteurs en place.
 - **Carnet de correspondance numérique**, côté personnel maintenant, côté familles avec l'espace familles.
 - Cantine : site du directeur `cantine.ecole-luqman.fr`, pas de module cantine dans Campus (lien ou échange de données à voir, point 50). Pas d'internat.
