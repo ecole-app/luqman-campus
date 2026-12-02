@@ -73,7 +73,7 @@
 
   class Q {
     constructor(t) { this.t = t; this.f = []; this.op = 'select'; this.sel = '*'; this.ord = null; this.lim = null; this.single = false; }
-    select(s) { if (this.op === 'select') this.sel = s || '*'; return this; }
+    select(s) { if (this.op === 'select') this.sel = s || '*'; else if (this.op === 'insert') this.ret = true; return this; }
     eq(c, v) { this.f.push(r => get(r, c) === v); return this; }
     neq(c, v) { this.f.push(r => get(r, c) !== v); return this; }
     gte(c, v) { this.f.push(r => get(r, c) >= v); return this; }
@@ -99,7 +99,7 @@
       if (offline()) return { data: null, error: ERR };
       const T = DB[this.t]; if (!T) return { data: null, error: { message: 'table inconnue ' + this.t } };
       if (this.op === 'insert') { try { this.rows.map(r => HOOK_(this.t, { ...r })); } catch (e) { return { data: null, error: { message: e.message } }; }
-        this.rows.forEach(r => T.push(HOOK_(this.t, { id: uid(), created_at: now(), statut: this.t === 'punitions' ? (/retenue/i.test(r.type) ? 'demandee' : 'a_faire') : undefined, annulee: false, ...r, arrivee_a: this.t === 'passages_infirmerie' ? now() : r.arrivee_a }))); return { data: null, error: null }; }
+        const ajoutees = this.rows.map(r => { const x = HOOK_(this.t, { id: uid(), created_at: now(), statut: this.t === 'punitions' ? (/retenue/i.test(r.type) ? 'demandee' : 'a_faire') : undefined, annulee: false, ...r, arrivee_a: this.t === 'passages_infirmerie' ? now() : r.arrivee_a }); T.push(x); return x; }); return { data: this.ret ? (this.single ? ajoutees[0] || null : ajoutees) : null, error: null }; }
       const emb = T.map(r => embed(r, this.sel));
       const ok = emb.map((r, i) => this.f.every(f => f(r)) ? i : -1).filter(i => i >= 0);
       if (this.op === 'update') { ok.forEach(i => { Object.assign(T[i], this.vals); if (this.t === 'presences' && this.vals.statut) T[i].heure_evenement = this.vals.statut === 'present' ? null : now(); if (this.vals.statut === 'retard') T[i].minutes_retard = 15; }); return { data: ok.map(i => T[i]), error: null }; }
@@ -483,6 +483,37 @@
     services_professeurs() { return [{ id: 'p1', nom: 'Karim Benali', heures_hebdo: 6, enseignements: DB.enseignements.slice(0, 2).map(e => { const x = ctx(e.id);
       return { id: e.id, classe: x.cl.nom, matiere: x.m.nom, groupe: null, heures_hebdo: 3, sous_matieres: DB.sous_matieres.filter(s => s.enseignement_id === e.id).map(s => ({ libelle: s.libelle, coefficient: s.coefficient })), evaluations: { 1: DB.evaluations.filter(v => v.enseignement_id === e.id).length, 2: 0 } }; }),
       cours: { prevus_min: 6600, faits_min: 3300, annules_min: 55, remplaces_min: 110, assures_min: 55 } }]; } });
+
+  // Étape 12 : rendus, visas, ressources, banque de QCM
+  Object.assign(DB, { rendus_devoirs: [], visas_cahier: [], ressources_pedagogiques: [], qcm_banque: [], qcm_questions: [] });
+  HOOKS.ressources_pedagogiques = o => { if (!/^https?:\/\/\S+$/.test(String(o.url || ''))) throw new Error('violates check constraint "ressources_pedagogiques_url_check"'); o.publie_le = o.publie_le || now(); return o; };
+  HOOKS.qcm_banque = o => { o.auteur = o.auteur || null; o.auteur_nom = o.auteur_nom || 'Prof test'; o.partage = !!o.partage; o.updated_at = now(); return o; };
+  HOOKS.qcm_questions = o => { const c = o.choix; if (!Array.isArray(c) || c.length < 2 || c.length > 6 || !c.some(x => x.correct)) throw new Error('Une question a de 2 à 6 choix.'); return o; };
+  const elevesDuCours = id => { const c = DB.cours.find(x => x.id === id), e = DB.enseignements.find(x => x.id === c.enseignement_id); return DB.eleves.filter(x => x.classe_id === e.classe_id); };
+  const visaDe = (ens, type) => { const v = DB.visas_cahier.filter(x => x.enseignement_id === ens && x.type === type).sort((a, b) => String(b.date_visa).localeCompare(String(a.date_visa)))[0]; return v ? { id: v.id, nom: v.nom_visa, date: v.date_visa, remarque: v.remarque || null } : null; };
+  Object.assign(RPC, {
+    definir_rendu({ p_cours, p_mode }) { const t = DB.cahier_textes.find(x => x.cours_id === p_cours); if (!t) throw new Error('Écris d\'abord le cahier de textes de ce cours.');
+      if (!['aucun', 'papier', 'en_ligne'].includes(p_mode)) throw new Error('Mode de rendu inconnu.'); t.rendu_mode = p_mode;
+      if (p_mode === 'aucun') for (let i = DB.rendus_devoirs.length - 1; i >= 0; i--) if (DB.rendus_devoirs[i].cours_id === p_cours) DB.rendus_devoirs.splice(i, 1); return null; },
+    marquer_rendu({ p_cours, p_eleve, p_statut }) { const t = DB.cahier_textes.find(x => x.cours_id === p_cours); if (!t || (t.rendu_mode || 'aucun') === 'aucun') throw new Error('Le travail de ce cours n\'est pas à rendre.');
+      const i = DB.rendus_devoirs.findIndex(x => x.cours_id === p_cours && x.eleve_id === p_eleve); if (!p_statut) { if (i >= 0) DB.rendus_devoirs.splice(i, 1); return null; }
+      if (i >= 0) DB.rendus_devoirs[i].statut = p_statut; else DB.rendus_devoirs.push({ cours_id: p_cours, eleve_id: p_eleve, statut: p_statut }); return null; },
+    rendus_cours({ p_cours }) { const t = DB.cahier_textes.find(x => x.cours_id === p_cours); if (!t) throw new Error('Rien n\'est saisi dans le cahier de textes pour ce cours.');
+      return { mode: t.rendu_mode || 'aucun', devoirs: t.devoirs, pour: t.devoirs_pour, eleves: elevesDuCours(p_cours).map(e => ({ id: e.id, nom: e.nom, prenom: e.prenom, statut: (DB.rendus_devoirs.find(r => r.cours_id === p_cours && r.eleve_id === e.id) || {}).statut || null })) }; },
+    travaux_a_rendre() { return DB.cahier_textes.filter(t => t.rendu_mode && t.rendu_mode !== 'aucun').map(t => { const c = DB.cours.find(x => x.id === t.cours_id), x = ctx(c.enseignement_id), r = DB.rendus_devoirs.filter(y => y.cours_id === c.id);
+      return { cours_id: c.id, debut: c.debut, classe: x.cl.nom, matiere: x.m.nom, groupe: null, devoirs: t.devoirs, pour: t.devoirs_pour, mode: t.rendu_mode, eleves: elevesDuCours(c.id).length,
+        rendus: r.filter(y => y.statut !== 'non_rendu').length, en_retard: r.filter(y => y.statut === 'en_retard').length, non_rendus: r.filter(y => y.statut === 'non_rendu').length }; }).sort((a, b) => b.debut.localeCompare(a.debut)); },
+    etat_visas() { return DB.enseignements.map(e => { const x = ctx(e.id); const cs = DB.cahier_textes.filter(t => (DB.cours.find(c => c.id === t.cours_id) || {}).enseignement_id === e.id);
+      return { id: e.id, classe: x.cl.nom, matiere: x.m.nom, groupe: null, professeur: 'Karim Benali', professeur_id: e.professeur_id, cahiers: cs.length, dernier_cahier: cs.length ? DB.cours.find(c => c.id === cs[0].cours_id).debut : null, direction: visaDe(e.id, 'direction'), inspecteur: visaDe(e.id, 'inspecteur') }; }); },
+    viser_cahier({ p_ens, p_type, p_nom, p_date, p_remarque }) { if (!['direction', 'inspecteur'].includes(p_type)) throw new Error('Type de visa inconnu.');
+      const d = p_date || new Date().toLocaleDateString('sv'); if (d > new Date().toLocaleDateString('sv')) throw new Error('La date du visa ne peut pas être dans le futur.');
+      const nom = p_type === 'direction' ? 'Direction Test' : String(p_nom || '').trim(); if (!nom) throw new Error('Indique le nom de l\'inspecteur.');
+      const id = uid(); DB.visas_cahier.push({ id, enseignement_id: p_ens, type: p_type, nom_visa: nom, date_visa: d, remarque: p_remarque || null }); return id; },
+    retirer_visa({ p_id }) { const i = DB.visas_cahier.findIndex(x => x.id === p_id); if (i >= 0) DB.visas_cahier.splice(i, 1); return null; },
+    copier_qcm({ p_id }) { const q = DB.qcm_banque.find(x => x.id === p_id); if (!q) throw new Error('Ce QCM n\'est pas disponible.'); const id = uid();
+      DB.qcm_banque.push({ ...q, id, titre: q.titre + ' (copie)', partage: false, auteur: null, auteur_nom: 'Prof test', copie_de: q.id, updated_at: now() });
+      DB.qcm_questions.filter(k => k.qcm_id === p_id).forEach(k => DB.qcm_questions.push({ ...k, id: uid(), qcm_id: id })); return id; },
+  });
 
   const client = {
     auth, functions: fonctions,

@@ -31,11 +31,12 @@ Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seu
 - **Export vers l'agenda du téléphone** (iCal) : un bouton dans les paramètres, pas prioritaire.
 - Pas d'emploi du temps des salles ni du matériel pour l'instant.
 
-## Étape 12 — Cahier de textes et outils pédagogiques
+## Étape 12 — Cahier de textes et outils pédagogiques (fait le 2-12-2026, côté personnel)
 - **Mode de rendu** du travail (en ligne ou sur papier) et dépôt de la copie de l'élève.
 - **Visa** du cahier de textes par la direction et par l'inspecteur.
 - **Ressources pour les élèves** (documents, sites, sujets, corrigés, travaux rendus).
 - **Banque de QCM** pour toutes les matières (création, partage, résultats).
+- *Fait* : mode de rendu + suivi des rendus par le professeur, visas (direction / inspecteur), ressources en liens, banque de QCM (création, partage, copie, impression avec corrigé). *Reporté en phase 2* : dépôt de la copie par l'élève, travaux rendus en fichiers, passation et résultats des QCM, vision élève.
 - À voir plus tard : titre, catégorie et thèmes de séance (avec le directeur et les professeurs, point 48) ; planning des cahiers de textes (Ahmed veut d'abord le voir) ; devoirs sur table, vision élève et suivi du travail, à développer plus tard.
 
 ## Étape 13 — Résultats, orientation, stage, rencontres

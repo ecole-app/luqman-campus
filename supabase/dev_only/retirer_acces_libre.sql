@@ -121,5 +121,11 @@ revoke execute on function public.est_moi(uuid), public.mon_planning(date, date)
   public.profs_disponibles(uuid), public.declarer_suite_cours(uuid, text, text), public.services_professeurs(uuid) from anon;
 revoke all on public.agenda_evenements, public.absences_professeurs, public.reglages_utilisateur from anon;
 
+-- ---- Étape 12 ----
+revoke all on public.rendus_devoirs, public.visas_cahier, public.ressources_pedagogiques, public.qcm_banque, public.qcm_questions from anon;
+revoke execute on function public.definir_rendu(uuid, text), public.marquer_rendu(uuid, uuid, text), public.rendus_cours(uuid), public.travaux_a_rendre(date, date),
+  public.viser_cahier(uuid, text, text, date, text), public.retirer_visa(uuid), public.etat_visas(), public.copier_qcm(uuid),
+  public.peut_voir_rendus(uuid), public.qcm_lisible(uuid), public.qcm_modifiable(uuid), public.eleve_a_enseignement(uuid) from anon;
+
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;
