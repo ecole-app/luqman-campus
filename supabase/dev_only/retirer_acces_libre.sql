@@ -127,5 +127,17 @@ revoke execute on function public.definir_rendu(uuid, text), public.marquer_rend
   public.viser_cahier(uuid, text, text, date, text), public.retirer_visa(uuid), public.etat_visas(), public.copier_qcm(uuid),
   public.peut_voir_rendus(uuid), public.qcm_lisible(uuid), public.qcm_modifiable(uuid), public.eleve_a_enseignement(uuid) from anon;
 
+-- ---- Étape 13 ----
+revoke all on public.suivi_annuel_eleves, public.socle_brevet, public.brevet_fiches, public.pix_resultats, public.orientation_voeux, public.orientation_decisions,
+  public.entreprises_stage, public.stages_eleves, public.rencontres_sessions, public.rencontres_rdv from anon;
+revoke execute on function public.peut_dossier_classe(uuid), public.peut_dossier_eleve(uuid), public.est_vs_ou_pp(), public.points_socle(int),
+  public.planifier_rdv(uuid, uuid, uuid, time, text, text), public.changer_rdv(uuid, text, text), public.retirer_rdv(uuid), public.creneaux_rencontre(uuid, uuid),
+  public.tableau_resultats(uuid, uuid), public.fiche_suivi_eleve(uuid) from anon;
+
+-- ---- Étape 14 ----
+revoke all on public.responsables_legaux, public.eleve_responsables, public.reglages_notifications from anon;
+revoke execute on function public.responsable_visible(uuid), public.lier_responsable(uuid, uuid, text, boolean, boolean, boolean), public.responsables_eleve(uuid),
+  public.notifications_autorisees(uuid, timestamptz), public.annuaire_equipe() from anon;
+
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;

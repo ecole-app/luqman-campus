@@ -35,7 +35,7 @@ const onglet = async k => { await clic(`#nav [data-k="${k}"]`); await w(300); };
 await page.goto(BASE, { waitUntil: 'networkidle0' });
 await w(500);
 const onglets = await page.$$eval('#nav button', b => b.map(x => x.dataset.k));
-ok('tous les onglets sont là', ['accueil', 'appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'agenda', 'planning', 'remplacements', 'services', 'pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
+ok('tous les onglets sont là', ['accueil', 'appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'agenda', 'planning', 'remplacements', 'services', 'pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'resultats', 'stages', 'rencontres', 'trombinoscope', 'responsables', 'preferences', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
 
 ok('menu : les onglets sont regroupés en rubriques, une seule rangée d’onglets visible', await page.evaluate(() => document.querySelectorAll('#nav .rub').length >= 5 && document.querySelectorAll('#nav .nt button:not([hidden])').length <= 9));
 await page.evaluate(() => document.querySelector('#nav .rub[data-g="4"]').click()); await w(400);
@@ -1058,9 +1058,89 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   await clic('[data-vi-retirer]'); await clic('[data-vi-retirer]'); await w(300);
   ok('visas : retrait en deux clics', (await page.evaluate(() => __DB.visas_cahier.length)) === 1);
 }
+// --- Étape 13 : résultats et dossier de l'élève, stages, rencontres ---
+{
+  const sel = async (q, v) => { await page.$eval(q, (e, v) => { e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, v); await w(400); };
+  const rens = async (q, v) => page.$eval(q, (e, v) => { e.value = v; }, v);
+  await onglet('resultats');
+  ok('résultats : le tableau de la classe affiche rang et moyenne', await page.evaluate(() => document.querySelectorAll('#vue tbody tr').length >= 8 && /1/.test(document.querySelector('#vue tbody tr td').innerText)), await texte());
+  await clic('[data-d-ouvrir]'); await w(400);
+  ok('dossier : la fiche de l’élève s’ouvre', await page.evaluate(() => !!document.querySelector('#s-ok') && /Socle commun/.test(document.querySelector('#vue').innerText)), await texte());
+  await page.$eval('#s-redoublant', e => { e.checked = true; }); await rens('#s-etab', 'Collège Test'); await sel('#s-projet', 'ppre'); await clic('#s-ok'); await w(400);
+  ok('dossier : le suivi est enregistré (redoublant, établissement, projet)', await page.evaluate(() => __DB.suivi_annuel_eleves.length === 1 && __DB.suivi_annuel_eleves[0].redoublant === true && __DB.suivi_annuel_eleves[0].projet_accompagnement === 'ppre'));
+  await sel('[data-socle="langue_francaise"]', '4'); await sel('[data-socle="methodes_outils"]', '2');
+  ok('dossier : le socle donne le total des points', /total 75 \/ 400/.test(await texte()) && (await page.evaluate(() => __DB.socle_brevet.length)) === 2, await texte());
+  await sel('[data-socle="methodes_outils"]', '');
+  ok('dossier : retirer un niveau efface la ligne', (await page.evaluate(() => __DB.socle_brevet.length)) === 1 && /total 50 \/ 400/.test(await texte()));
+  await clic('#px-nouveau'); await sel('#px-type', 'certification'); await rens('#px-score', '700'); await rens('#px-niveau', '5'); await clic('#px-ok'); await w(400);
+  ok('dossier : un résultat Pix est ajouté', (await page.evaluate(() => __DB.pix_resultats.length)) === 1 && /Certification Pix/.test(await texte()), await texte());
+  await clic('#px-nouveau'); await sel('#px-type', 'certification'); await clic('#px-ok'); await w(400);
+  ok('dossier : un doublon Pix est expliqué sans perdre la saisie', /déjà enregistré/.test(await texte()) && await page.$eval('#px-type', e => e.value) === 'certification', await texte());
+  await clic('#px-annul');
+  await sel('#o-provisoire-v1', 'seconde_pro'); await sel('#o-provisoire-prop', 'seconde_pro'); await rens('#o-provisoire-avis', 'Projet cohérent'); await rens('#o-provisoire-dec', 'seconde_pro'); await rens('#o-provisoire-date', '2026-06-01'); await clic('[data-o-ok="provisoire"]'); await w(500);
+  ok('dossier : vœu, proposition et décision sont enregistrés', await page.evaluate(() => __DB.orientation_voeux.length === 1 && __DB.orientation_decisions.length === 1 && __DB.orientation_decisions[0].decision === 'seconde_pro' && __DB.orientation_decisions[0].avis_conseil === 'Projet cohérent'), await texte());
+  await clic('#d-retour'); await w(400);
+  ok('résultats : le tableau montre redoublement et socle', /Collège Test/.test(await texte()) && /50 \/ 400 \(incomplet\)/.test(await texte()) && /PPRE/.test(await texte()), await texte());
+  // stages
+  await onglet('stages');
+  await clic('#en-nouveau'); await rens('#en-nom', 'Garage Dupont'); await rens('#en-contact_mail', 'pas-un-mail'); await clic('#en-ok');
+  ok('stages : un courriel invalide est refusé sans effacer la saisie', /Courriel invalide/.test(await texte()) && await page.$eval('#en-nom', e => e.value) === 'Garage Dupont', await texte());
+  await rens('#en-contact_mail', 'contact@garage.test'); await rens('#en-ville', 'Saint-Étienne'); await clic('#en-ok'); await w(300);
+  ok('stages : l’entreprise est enregistrée', (await page.evaluate(() => __DB.entreprises_stage.length)) === 1 && /Garage Dupont/.test(await texte()));
+  await clic('#st-nouveau'); await rens('#st-debut', '2026-12-18'); await rens('#st-fin', '2026-12-14'); await clic('#st-ok');
+  ok('stages : des dates à l’envers sont refusées', /avant son début/.test(await texte()), await texte());
+  await rens('#st-fin', '2026-12-22'); await sel('#st-ent', await page.evaluate(() => __DB.entreprises_stage[0].id)); await rens('#st-tuteur', 'M. Dupont'); await clic('#st-ok'); await w(400);
+  ok('stages : le stage est enregistré et listé', (await page.evaluate(() => __DB.stages_eleves.length)) === 1 && /Garage Dupont/.test(await texte()) && /Convention à signer/.test(await texte()), await texte());
+  await clic('[data-st-edit]'); await page.$eval('#st-conv', e => { e.checked = true; }); await clic('#st-ok'); await w(400);
+  ok('stages : la convention signée est enregistrée', await page.evaluate(() => __DB.stages_eleves[0].convention_signee === true) && /Convention signée/.test(await texte()));
+  await clic('[data-st-suppr]'); await clic('[data-st-suppr]'); await w(300);
+  ok('stages : suppression en deux clics', (await page.evaluate(() => __DB.stages_eleves.length)) === 0);
+  // rencontres
+  await onglet('rencontres');
+  await clic('#rc-nouveau'); await rens('#rc-titre', 'Rencontre de 5e'); await clic('#rc-ok');
+  ok('rencontres : un jour est obligatoire', /titre et un jour/.test(await texte()), await texte());
+  await rens('#rc-jour', '2030-06-10'); await rens('#rc-debut', '17:00'); await rens('#rc-fin', '18:00'); await clic('#rc-ok'); await w(500);
+  ok('rencontres : la rencontre est créée avec ses 6 créneaux', (await page.evaluate(() => __DB.rencontres_sessions.length)) === 1 && (await page.$$eval('#vue [data-rc-reserver]', b => b.length)) === 6, await texte());
+  await clic('[data-rc-reserver]'); await w(200);
+  await page.$eval('[data-rc-eleve]', (e) => { e.value = e.options[1].value; }); await clic('[data-rc-ok]'); await w(500);
+  ok('rencontres : un rendez-vous est réservé', (await page.evaluate(() => __DB.rencontres_rdv.length)) === 1 && (await page.$$eval('#vue [data-rc-reserver]', b => b.length)) === 5, await texte());
+  await clic('[data-rc-retirer]'); await clic('[data-rc-retirer]'); await w(400);
+  ok('rencontres : retrait en deux clics', (await page.evaluate(() => __DB.rencontres_rdv.length)) === 0 && (await page.$$eval('#vue [data-rc-reserver]', b => b.length)) === 6);
+}
+// --- Étape 14 : équipe et trombinoscope, responsables légaux, préférences ---
+{
+  const rens = async (q, v) => page.$eval(q, (e, v) => { e.value = v; }, v);
+  const sel = async (q, v) => { await page.$eval(q, (e, v) => { e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, v); await w(400); };
+  await onglet('trombinoscope');
+  ok('équipe : l’annuaire liste le personnel avec matières et professeur principal', /Martin Léa/.test(await texte()) && /Mathématiques/.test(await texte()) && /professeur principal : 5e A/.test(await texte()), await texte());
+  await clic('[data-t-mode="eleves"]'); await w(400);
+  ok('trombinoscope : les élèves de la classe s’affichent, avec « Pas de photo » sans image', await page.evaluate(() => document.querySelectorAll('#vue .an-carte').length >= 3 && /Pas de photo/.test(document.querySelector('#vue').innerText)), await texte());
+  await onglet('responsables');
+  ok('responsables : aucun responsable au départ', /Aucun responsable enregistré/.test(await texte()), await texte());
+  await clic('#r-nouveau'); await clic('#r-ok');
+  ok('responsables : nom et prénom obligatoires', /obligatoires/.test(await texte()));
+  await rens('[data-f="nom"]', 'Ferhat'); await rens('[data-f="prenom"]', 'Amel'); await rens('[data-f="telephone"]', '06 12 34 56 78'); await rens('[data-f="email"]', 'pas-un-mail'); await clic('#r-ok'); await w(300);
+  ok('responsables : courriel invalide refusé, saisie conservée', /check constraint/.test(await texte()) && await page.$eval('[data-f="nom"]', e => e.value === 'Ferhat'), await texte());
+  await rens('[data-f="email"]', 'amel@exemple.test'); await clic('#r-ok'); await w(400);
+  ok('responsables : enregistré, lié à l’élève et principal par défaut', await page.evaluate(() => __DB.responsables_legaux.length === 1 && __DB.eleve_responsables.length === 1 && __DB.eleve_responsables[0].principal === true) && /Ferhat Amel/.test(await texte()) && /Principal/.test(await texte()), await texte());
+  await clic('#r-nouveau'); await rens('[data-f="nom"]', 'Ferhat'); await rens('[data-f="prenom"]', 'Karim'); await page.$eval('[data-fc="principal"]', e => { e.checked = true; }); await sel('[data-f="lien"]', 'pere'); await clic('#r-ok'); await w(400);
+  ok('responsables : un seul principal par élève', await page.evaluate(() => __DB.eleve_responsables.filter(l => l.principal).length === 1 && __DB.eleve_responsables.length === 2));
+  await clic('[data-r-delier]'); ok('responsables : retrait du lien en deux clics (1er clic = confirmation)', await page.evaluate(() => __DB.eleve_responsables.length === 2) && /Confirmer le retrait/.test(await texte()));
+  await clic('[data-r-delier]'); await w(300);
+  ok('responsables : lien retiré après confirmation', await page.evaluate(() => __DB.eleve_responsables.length === 1));
+  await onglet('preferences');
+  ok('préférences : accessibilité et notifications présentes', /Accessibilité/.test(await texte()) && /droit à la déconnexion/.test(await texte()) && /pas encore de notifications/.test(await texte()), await texte());
+  await rens('#p-taille', '130'); await page.$eval('#p-contraste', e => { e.checked = true; }); await page.$eval('#p-dys', e => { e.checked = true; }); await clic('#p-ok'); await w(400);
+  ok('préférences : taille, contraste et police adaptée appliqués à toute l’appli', await page.evaluate(() => document.documentElement.style.fontSize === '130%' && document.documentElement.classList.contains('lc-contraste') && document.documentElement.classList.contains('lc-dys')
+    && __DB.reglages_utilisateur.some(r => r.accessibilite && r.accessibilite.taille === 130) && JSON.parse(localStorage.getItem('lc_accessibilite')).taille === 130));
+  await clic('#p-raz'); await w(400);
+  ok('préférences : rétablir les valeurs par défaut', await page.evaluate(() => document.documentElement.style.fontSize === '' && !document.documentElement.classList.contains('lc-contraste')));
+  await page.$eval('#p-n-actives', e => { e.checked = false; }); await rens('#p-n-debut', '20:00'); await rens('#p-n-fin', '06:30'); await page.$eval('[data-p-jour="3"]', e => { e.checked = true; }); await clic('#p-n-ok'); await w(400);
+  ok('préférences : plage de repos et jours enregistrés', await page.evaluate(() => { const r = __DB.reglages_notifications[0]; return r && r.actives === false && r.plage_debut === '20:00' && r.plage_fin === '06:30' && r.jours_repos.includes(3) && r.jours_repos.includes(6); }), await texte());
+}
 // --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
 await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';
-  const CH = ['nom', 'prenom', 'titre', 'texte', 'intitule', 'detail', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison', 'objet'];
+  const CH = ['nom', 'prenom', 'titre', 'texte', 'intitule', 'detail', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison', 'objet', 'etablissement_precedent', 'telephone', 'telephone2', 'email', 'adresse', 'tuteur_nom', 'secteur', 'ville', 'adresse', 'contact_nom', 'avis_conseil', 'observations'];
   Object.values(__DB).forEach(t => Array.isArray(t) && t.forEach(r => { if (r && typeof r === 'object') CH.forEach(k => { if (typeof r[k] === 'string') r[k] += P; }); }));
   __DB.fiches.forEach(f => (f.documents = [{ titre: 'Doc' + P, url: 'javascript:window.__xss++' }]));
   __LC.N.pret = false; });

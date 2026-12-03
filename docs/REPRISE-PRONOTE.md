@@ -39,7 +39,8 @@ Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seu
 - *Fait* : mode de rendu + suivi des rendus par le professeur, visas (direction / inspecteur), ressources en liens, banque de QCM (création, partage, copie, impression avec corrigé). *Reporté en phase 2* : dépôt de la copie par l'élève, travaux rendus en fichiers, passation et résultats des QCM, vision élève.
 - À voir plus tard : titre, catégorie et thèmes de séance (avec le directeur et les professeurs, point 48) ; planning des cahiers de textes (Ahmed veut d'abord le voir) ; devoirs sur table, vision élève et suivi du travail, à développer plus tard.
 
-## Étape 13 — Résultats, orientation, stage, rencontres
+## Étape 13 — Résultats, orientation, stage, rencontres (fait le 3-12-2026)
+- *Fait* : tableau des résultats (rang, moyenne, redoublant, établissement précédent, projet, total du socle), dossier de l'élève (suivi, socle sur 400, voie du brevet, Pix saisis à la main, vœux / proposition / décision d'orientation), fiche de suivi sur plusieurs années (lecture), stages et entreprises, rencontres parents-professeurs (planning par la vie scolaire). *Reporté* : import du fichier Pix Orga, épreuves et notes du brevet, choix des créneaux par les familles (phase 2), historique des classes des années passées.
 - **Tableau des résultats** de la classe (redoublant, projet d'accompagnement, établissement précédent, rang, total du socle pour le brevet).
 - **Vœux et décisions d'orientation** (3e).
 - **Fiche brevet / certificat de formation générale**.
@@ -49,11 +50,12 @@ Source : tour de l'espace professeur de Pronote, version web sur PC (lecture seu
 - **Rencontres parents-professeurs** : souhaits, disponibilités, planning des rendez-vous.
 - Pas de livret scolaire du lycée, pas de Parcoursup.
 
-## Étape 14 — Annuaires et compte
-- **Trombinoscope** (élèves, équipe pédagogique, personnel).
-- **Responsables légaux** (liste, coordonnées) : données personnelles des familles ; information des familles et RGPD avant de saisir de vraies données.
-- **Notifications** (obligatoire), avec le **droit à la déconnexion** (obligatoire, mêmes réglages que Pronote) : plages sans notification, jours de repos.
-- **Langue et accessibilité** (obligatoire) : taille du texte, contraste, police adaptée aux élèves dyslexiques, langues (point 49).
+## Étape 14 — Annuaires et compte (faite)
+- **Trombinoscope** des élèves (par classe) et **annuaire de l'équipe** (rôles, matières, classes, professeur principal). Pas de photos ni de courriels du personnel.
+- **Responsables légaux** (liste, coordonnées) : visibles de la vie scolaire et du professeur principal, saisis par la vie scolaire ; information des familles et RGPD avant de saisir de vraies données (points 86 à 88).
+- **Notifications** : réglages et **droit à la déconnexion** (plages et jours de repos, interrupteur) enregistrés ; aucune notification n'est encore envoyée (phase 2).
+- **Accessibilité et langue** : taille du texte, contraste, police adaptée, animations réduites ; langue française seulement (point 49).
+- Pas fait : envoi des notifications, langues autres que le français, import des responsables depuis un fichier, photos du personnel.
 
 ## Avec l'espace familles (phase 2)
 - Communication : casier numérique, informations et sondages, discussions, listes de diffusion, rendez-vous.
