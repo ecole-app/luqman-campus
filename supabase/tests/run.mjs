@@ -313,7 +313,7 @@ await test('liste des professeurs : réservée au personnel connecté', async ()
   return a.ok && a.res.rows.length >= 2 && (!b.ok || b.res.rows.length === 0); });
 await test('jour fermé (vacances) : pas d’appel manquant ce jour-là ; un professeur ne saisit pas le calendrier', async () => {
   const p = await as('prof', `insert into fermetures(debut, fin, motif) values (current_date, current_date, 'x')`);
-  await as('dir', `insert into fermetures(debut, fin, motif) values (current_date, current_date, 'Journée pédagogique')`);
+  await as('dir', `insert into fermetures(debut, fin, motif) values (current_date - 1, current_date + 1, 'Journée pédagogique')`);
   const m = await as('vs2', 'select * from appels_manquants()');
   await as('dir', `delete from fermetures`);
   const m2 = await as('vs2', 'select * from appels_manquants()');
