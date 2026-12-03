@@ -2,8 +2,8 @@
    CSS pur, aucun HTML ni JS modifié. Impression non touchée. */
 @media screen {
 :root {
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
-  --sable: #f5f5f7; --texte: #1d1d1f; --doux: #6e6e73; --filet: rgba(0,0,0,.09);
+  --font: "DM Sans", system-ui, sans-serif; --font-titre: "Playfair Display", Georgia, serif;
+  --sable: #F5F3EF; --texte: #0F172A; --doux: #586578; --filet: #D6D0C4;
   --ease-out: cubic-bezier(.22,1,.36,1); --ease-sheet: cubic-bezier(.32,.72,0,1);
   --ombre-sm: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
   --ombre-md: 0 2px 6px rgba(0,0,0,.05), 0 12px 32px rgba(0,0,0,.09);
@@ -11,22 +11,28 @@
 body, body * { font-family: var(--font) !important; }
 code, textarea { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace !important; }
 body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-tap-highlight-color: transparent; }
-header h1 { font-weight: 700; letter-spacing: -.022em; }
-h2 { font-weight: 700; letter-spacing: -.02em; color: var(--texte); }
-h3 { font-weight: 600; letter-spacing: -.01em; }
+h1, h2 { font-family: var(--font-titre) !important; line-height: 1.1; text-wrap: balance; }
+header h1 { font-size: 24px; font-weight: 800; }
+h2 { font-size: clamp(20px, 2.4vw, 26px); font-weight: 700; color: var(--texte); }
+h3 { font-weight: 700; }
 th { letter-spacing: .04em; }
 td, .tablewrap { font-variant-numeric: tabular-nums; }
 
-header { position: sticky; top: 0; z-index: 8; background: color-mix(in srgb, var(--vert) 82%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid rgba(255,255,255,.14); }
-nav { background: color-mix(in srgb, var(--sable) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: .5px solid rgba(0,0,0,.1); }
-nav .rub { transition: transform .14s var(--ease-out), background-color .2s var(--ease-out), color .2s var(--ease-out); }
-nav .rub:active, nav button:active { transform: scale(.96); transition-duration: .06s; }
-nav button { transition: color .2s var(--ease-out), border-color .2s var(--ease-out); }
+header { position: sticky; top: 0; z-index: 8; background: var(--vert); color: #E6FAF8; padding: 12px max(4vw, 16px); gap: 16px; flex-wrap: wrap; }
+header small { color: var(--or); letter-spacing: .3em; font-size: 11px; font-weight: 700; }
+nav { background: var(--vert); padding: 0 max(4vw, 16px); border-bottom: 0; position: sticky; top: 0; z-index: 7; }
+nav .ng, nav .nt { gap: 4px; padding-bottom: 0; }
+nav .nt { border-top: 1px solid rgba(255,255,255,.1); }
+nav .rub { border-radius: 0; border: 0; border-bottom: 3px solid transparent; padding: 12px 14px; font-size: 15px; font-weight: 600; color: rgba(230,250,248,.75); background: transparent; transition: color .2s var(--ease-out); }
+nav .rub:not(.on):hover { background: transparent; color: #fff; border-color: transparent; }
+nav .rub.on, html[data-theme] nav .rub.on { background: transparent; color: #fff; border-bottom-color: var(--or); }
+nav button { padding: 11px 14px; font-size: 14px; font-weight: 600; color: rgba(230,250,248,.7); border-bottom: 3px solid transparent; }
+nav button.on { color: #fff; border-bottom-color: var(--or); font-weight: 700; }
+nav .rub:active, nav button:active { transform: scale(.97); transition-duration: .06s; }
+.compte button { color: #E6FAF8; border-color: rgba(255,255,255,.3); }
+main { max-width: 1240px; padding: clamp(18px, 3vw, 36px) max(4vw, 12px) 60px; }
 
-.carte { border: .5px solid rgba(0,0,0,.09); border-radius: 16px; box-shadow: var(--ombre-sm); }
+.carte { border: 1px solid var(--filet); border-radius: 16px; padding: 18px; box-shadow: none; }
 input, select, textarea { border: 1px solid rgba(0,0,0,.12); border-radius: 10px; background: rgba(120,120,128,.08);
   transition: border-color .2s var(--ease-out), background-color .2s var(--ease-out), box-shadow .2s var(--ease-out); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--sarcelle); background: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--sarcelle) 18%, transparent); }
@@ -34,9 +40,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--s
 header :focus-visible { outline-color: rgba(255,255,255,.75); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 button, a, .rub { touch-action: manipulation; }
-button.b { border-radius: 10px; letter-spacing: -.005em; transition: transform .14s var(--ease-out), background-color .2s var(--ease-out), opacity .2s; }
+button.b { border-radius: 12px; min-height: 40px; letter-spacing: -.005em; transition: transform .14s var(--ease-out), background-color .2s var(--ease-out), opacity .2s; }
 button.b:active { transform: scale(.96); transition-duration: .06s; }
-button.b.sec { border: 1px solid rgba(0,0,0,.14); color: var(--texte); }
+button.b.sec { background: #fff; border: 1px solid var(--filet); color: var(--texte); }
 button.b.danger { border-radius: 10px; }
 .msg { border-radius: 12px; }
 .compte button { border-radius: 10px; }
@@ -73,13 +79,10 @@ html[data-theme="nuit"]    { --vert:#14213D; --or:#FCA311; --sarcelle:#3A5BA0; -
 html[data-theme="prune"]   { --vert:#4A1942; --or:#E07A5F; --sarcelle:#8E4585; --sable:#FAF5F8; --filet:rgba(74,25,66,.12); }
 html[data-theme="ardoise"] { --vert:#2F3B45; --or:#2F7D6D; --sarcelle:#2F7D6D; --sable:#F3F4F5; --filet:rgba(47,59,69,.13); }
 html[data-theme="prairie"] { --vert:#1F4D2B; --or:#F2A541; --sarcelle:#4C8C4A; --sable:#F5F7F0; --filet:rgba(31,77,43,.13); }
-html[data-theme] nav .rub.on { background: var(--vert); }
 
-/* ---------- Polices (réglage « Apparence ») ---------- */
-html[data-typo="classique"] body, html[data-typo="classique"] body * { font-family: 'DM Sans', system-ui, sans-serif !important; }
-html[data-typo="classique"] h1, html[data-typo="classique"] h2 { font-family: 'Playfair Display', serif !important; }
+/* ---------- Polices (réglage « Apparence ») : la police de base est la « Classique » de la démo ---------- */
+html[data-typo="systeme"] body, html[data-typo="systeme"] body * { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif !important; }
 html[data-typo="lisible"] body, html[data-typo="lisible"] body * { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif !important; }
 html[data-typo="arrondie"] body, html[data-typo="arrondie"] body * { font-family: 'Nunito', system-ui, sans-serif !important; }
 html.lc-dys body, html.lc-dys body * { font-family: Verdana, Tahoma, sans-serif !important; }
-
 }
