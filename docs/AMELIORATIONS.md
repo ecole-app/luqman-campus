@@ -18,6 +18,8 @@ Légende : **[A]** à faire d'abord (petit, utile) · **[B]** utile, plus gros �
 - **[C]** Langue : seul le français existe ; autres langues pour les familles à décider (point 49). Vraie police pour dyslexiques (OpenDyslexic) à embarquer.
 
 ## 4. Emploi du temps, calendrier et vie scolaire
+- **[B]** Charge de travail : durée estimée de chaque devoir (cahier de textes) et total par jour et par classe, pour éviter les semaines surchargées (existe dans Pronote, pas encore ici).
+- **[C]** Accueil : glisser-déposer des cartes, nouvelles cartes (raccourcis, devoirs de la semaine).
 - **[B]** Sortie pédagogique : règle propre (élèves absents du cours sans que ce soit une absence).
 - **[B]** Alignement des demi-journées (point 55, **dir.**).
 - **[B]** Emploi du temps en semaines A/B sur plusieurs semaines ; salles et matériel dans l'emploi du temps (conflits de salle).

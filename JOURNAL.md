@@ -331,3 +331,7 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Préférences sans compte (démo) : notifications indisponibles et enregistrement local expliqué (plus d’erreur Supabase). Cache `lc-app-v32`.
 - Ancien écran appréciations : dictionnaire de ~180 fautes pour « Corriger » (PR 39).
 - Version démo : le site actuel (accès libre) reste la démo ; la version avec connexion sera une copie séparée à l’étape 0b.
+
+## 2026-12-03 — Accueil : disposition des cartes
+- Panneau « Personnaliser » : bouton « Rétablir par défaut », grosses touches sur téléphone, message qui explique que le réglage suit le compte (même accueil sur téléphone et ordinateur) ; accès aussi depuis Préférences. Cache `lc-app-v33`. test:ecrans 409.
+- Pas dans l’appli : mesure de la charge de devoirs (durée estimée, poids par jour et par classe) — voir AMELIORATIONS.
