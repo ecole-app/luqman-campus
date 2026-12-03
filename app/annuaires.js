@@ -163,8 +163,10 @@
   // =====================================================================
   const PF = { acc: accLocal(), notif: null, err: '', local: false };
   A14.PF = PF;
+  const compte = () => !!(window.__LCAuth && window.__LCAuth.compte && window.__LCAuth.compte.id);
   async function chargerPrefs() {
     PF.err = ''; PF.local = false;
+    if (!compte()) { PF.acc = accLocal(); PF.notif = null; PF.local = true; appliquerAcc(PF.acc); return; }   // mode démo : réglages gardés sur l'appareil
     const a = await sb.from('reglages_utilisateur').select('accessibilite').maybeSingle();
     if (!a.error && a.data && a.data.accessibilite) PF.acc = accOk(a.data.accessibilite); else PF.acc = accLocal();
     const n = await sb.from('reglages_notifications').select('actives,plage_debut,plage_fin,jours_repos').maybeSingle();
@@ -179,7 +181,7 @@
       <p><label><input type="checkbox" id="p-n-actives" ${n.actives ? 'checked' : ''}> Recevoir des notifications</label></p>
       <div class="an-grid"><label>Pas de notification à partir de<input type="time" id="p-n-debut" value="${esc(n.debut)}"></label><label>… jusqu'à<input type="time" id="p-n-fin" value="${esc(n.fin)}"></label></div>
       <p>Jours de repos : ${Object.entries(JOURS).map(([k, v]) => `<label><input type="checkbox" data-p-jour="${k}" ${n.jours.includes(Number(k)) ? 'checked' : ''}> ${v}</label>`).join(' ')}</p>
-      <button id="p-n-ok">Enregistrer</button></div>` : '<div class="carte"><h2>Notifications</h2><p class="doux">Disponible une fois connecté à un compte.</p></div>';
+      <button id="p-n-ok">Enregistrer</button></div>` : '<div class="carte"><h2>Notifications</h2><p class="doux">Les notifications et le droit à la déconnexion se règlent une fois connecté à un compte (indisponible en mode démo).</p></div>';
     return `<div class="carte"><h2>Accessibilité</h2>${msg()}${PF.err ? `<div class="msg err">${esc(PF.err)}</div>` : ''}
       <div class="an-grid"><label>Taille du texte : ${a.taille} %<input type="range" id="p-taille" min="100" max="160" step="10" value="${a.taille}"></label>
       <label>Langue<select id="p-langue"><option value="fr" selected>Français</option></select></label></div>
@@ -193,6 +195,7 @@
     const sauver = async v => {
       PF.acc = v; appliquerAcc(v);
       try { localStorage.setItem(CLE_ACC, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ }
+      if (!compte()) { PF.err = ''; dire('ok', 'Réglages enregistrés sur cet appareil (mode démo, sans compte).'); return refaire(); }
       const id = window.__LCAuth && window.__LCAuth.compte && window.__LCAuth.compte.id;
       const r = await sb.from('reglages_utilisateur').upsert({ ...(id ? { user_id: id } : {}), accessibilite: v }, { onConflict: 'user_id' });
       if (r.error) { PF.err = 'Enregistré sur cet appareil seulement : ' + erreurMsg(r.error); } else { PF.err = ''; dire('ok', 'Réglages enregistrés.'); }

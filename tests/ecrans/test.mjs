@@ -1116,6 +1116,7 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
 }
 // --- Étape 14 : équipe et trombinoscope, responsables légaux, préférences ---
 {
+  await page.evaluate(() => { window.__LCAuth = window.__LCAuth || {}; window.__LCAuth.compte = { id: 'u-test' }; });
   const rens = async (q, v) => page.$eval(q, (e, v) => { e.value = v; }, v);
   const sel = async (q, v) => { await page.$eval(q, (e, v) => { e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, v); await w(400); };
   await onglet('trombinoscope');
@@ -1144,6 +1145,11 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   ok('préférences : rétablir les valeurs par défaut', await page.evaluate(() => document.documentElement.style.fontSize === '' && !document.documentElement.classList.contains('lc-contraste')));
   await page.$eval('#p-n-actives', e => { e.checked = false; }); await rens('#p-n-debut', '20:00'); await rens('#p-n-fin', '06:30'); await page.$eval('[data-p-jour="3"]', e => { e.checked = true; }); await clic('#p-n-ok'); await w(400);
   ok('préférences : plage de repos et jours enregistrés', await page.evaluate(() => { const r = __DB.reglages_notifications[0]; return r && r.actives === false && r.plage_debut === '20:00' && r.plage_fin === '06:30' && r.jours_repos.includes(3) && r.jours_repos.includes(6); }), await texte());
+  await page.evaluate(() => { window.__LCAuth.compte = null; }); await onglet('trombinoscope'); await onglet('preferences');
+  ok('préférences (démo, sans compte) : notifications indisponibles, accessibilité gardée sur l’appareil sans erreur', /mode démo/.test(await texte()) && !(await page.$('#p-n-ok')), await texte());
+  await clic('#p-ok'); await w(300);
+  ok('préférences (démo) : l’enregistrement local est expliqué', /sur cet appareil \(mode démo/.test(await texte()) && !/permission|row-level/.test(await texte()), await texte());
+  await clic('#p-raz'); await w(300);
 }
 // --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
 await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';

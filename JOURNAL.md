@@ -325,3 +325,9 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Tests : `test:db` 388, `test:ecrans` 405.
 - Pas corrigé (décision du directeur ou plus gros) : purge des entreprises de stage, copie en journal d'audit. Voir `docs/AMELIORATIONS.md`.
 - **Pour installer** : `0031`, puis relancer `acces_libre.sql` en entier.
+
+## 2026-12-03 — Passage sur le vrai site, dictionnaire, préférences en démo
+- Vrai site (projet de test, accès libre) : tous les nouveaux onglets des étapes 12 à 14 s’ouvrent sans erreur ; responsables, entreprise, stage, dossier (suivi, socle, orientation atomique), rencontre testés puis effacés. Limite des données de démo : aucun professeur rattaché aux enseignements, donc aucun créneau de rencontre.
+- Préférences sans compte (démo) : notifications indisponibles et enregistrement local expliqué (plus d’erreur Supabase). Cache `lc-app-v32`.
+- Ancien écran appréciations : dictionnaire de ~180 fautes pour « Corriger » (PR 39).
+- Version démo : le site actuel (accès libre) reste la démo ; la version avec connexion sera une copie séparée à l’étape 0b.
