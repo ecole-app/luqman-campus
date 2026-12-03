@@ -1079,6 +1079,8 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   await clic('#px-annul');
   await sel('#o-provisoire-v1', 'seconde_pro'); await sel('#o-provisoire-prop', 'seconde_pro'); await rens('#o-provisoire-avis', 'Projet cohérent'); await rens('#o-provisoire-dec', 'seconde_pro'); await rens('#o-provisoire-date', '2026-06-01'); await clic('[data-o-ok="provisoire"]'); await w(500);
   ok('dossier : vœu, proposition et décision sont enregistrés', await page.evaluate(() => __DB.orientation_voeux.length === 1 && __DB.orientation_decisions.length === 1 && __DB.orientation_decisions[0].decision === 'seconde_pro' && __DB.orientation_decisions[0].avis_conseil === 'Projet cohérent'), await texte());
+  await clic('[data-o-ok="definitif"]'); await w(500);
+  ok('dossier : enregistrer une phase vide ne crée aucune ligne', await page.evaluate(() => __DB.orientation_decisions.length === 1 && __DB.orientation_voeux.length === 1), await texte());
   await clic('#d-retour'); await w(400);
   ok('résultats : le tableau montre redoublement et socle', /Collège Test/.test(await texte()) && /50 \/ 400 \(incomplet\)/.test(await texte()) && /PPRE/.test(await texte()), await texte());
   // stages
@@ -1095,6 +1097,11 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   ok('stages : la convention signée est enregistrée', await page.evaluate(() => __DB.stages_eleves[0].convention_signee === true) && /Convention signée/.test(await texte()));
   await clic('[data-st-suppr]'); await clic('[data-st-suppr]'); await w(300);
   ok('stages : suppression en deux clics', (await page.evaluate(() => __DB.stages_eleves.length)) === 0);
+  await clic('#st-nouveau'); await rens('#st-debut', '2026-12-01'); await rens('#st-fin', '2027-03-30'); await rens('#st-tuteur', 'Mme Test'); await rens('#st-obs', 'Note longue'); await sel('#st-classe', await page.evaluate(() => __DB.classes.find(c => c.nom !== '5e A').id));
+  ok('stages : changer la classe garde dates, tuteur et observations', await page.evaluate(() => document.querySelector('#st-debut').value === '2026-12-01' && document.querySelector('#st-fin').value === '2027-03-30' && document.querySelector('#st-tuteur').value === 'Mme Test' && document.querySelector('#st-obs').value === 'Note longue'), await texte());
+  await sel('#st-classe', await page.evaluate(() => __DB.classes.find(c => c.nom === '5e A').id)); await page.$eval('#st-eleve', e => { e.value = e.options[0].value; }); await clic('#st-ok'); await w(300);
+  ok('stages : une durée trop longue s’affiche en clair', /plus de 60 jours|pas durer plus de 60 jours/.test(await texte()) && !/violates/.test(await texte()), await texte());
+  await clic('#st-annul');
   // rencontres
   await onglet('rencontres');
   await clic('#rc-nouveau'); await rens('#rc-titre', 'Rencontre de 5e'); await clic('#rc-ok');
@@ -1120,7 +1127,7 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   await clic('#r-nouveau'); await clic('#r-ok');
   ok('responsables : nom et prénom obligatoires', /obligatoires/.test(await texte()));
   await rens('[data-f="nom"]', 'Ferhat'); await rens('[data-f="prenom"]', 'Amel'); await rens('[data-f="telephone"]', '06 12 34 56 78'); await rens('[data-f="email"]', 'pas-un-mail'); await clic('#r-ok'); await w(300);
-  ok('responsables : courriel invalide refusé, saisie conservée', /check constraint/.test(await texte()) && await page.$eval('[data-f="nom"]', e => e.value === 'Ferhat'), await texte());
+  ok('responsables : courriel invalide refusé, saisie conservée', /valeur saisie est refusée/.test(await texte()) && await page.$eval('[data-f="nom"]', e => e.value === 'Ferhat'), await texte());
   await rens('[data-f="email"]', 'amel@exemple.test'); await clic('#r-ok'); await w(400);
   ok('responsables : enregistré, lié à l’élève et principal par défaut', await page.evaluate(() => __DB.responsables_legaux.length === 1 && __DB.eleve_responsables.length === 1 && __DB.eleve_responsables[0].principal === true) && /Ferhat Amel/.test(await texte()) && /Principal/.test(await texte()), await texte());
   await clic('#r-nouveau'); await rens('[data-f="nom"]', 'Ferhat'); await rens('[data-f="prenom"]', 'Karim'); await page.$eval('[data-fc="principal"]', e => { e.checked = true; }); await sel('[data-f="lien"]', 'pere'); await clic('#r-ok'); await w(400);

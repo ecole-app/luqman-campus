@@ -134,6 +134,9 @@ revoke execute on function public.peut_dossier_classe(uuid), public.peut_dossier
   public.planifier_rdv(uuid, uuid, uuid, time, text, text), public.changer_rdv(uuid, text, text), public.retirer_rdv(uuid), public.creneaux_rencontre(uuid, uuid),
   public.tableau_resultats(uuid, uuid), public.fiche_suivi_eleve(uuid) from anon;
 
+-- ---- Corrections mineures (0031)
+revoke execute on function public.enregistrer_orientation(uuid, text, text[], text, text, text, date, boolean) from anon;
+
 -- ---- Étape 14 ----
 revoke all on public.responsables_legaux, public.eleve_responsables, public.reglages_notifications from anon;
 revoke execute on function public.responsable_visible(uuid), public.lier_responsable(uuid, uuid, text, boolean, boolean, boolean), public.responsables_eleve(uuid),

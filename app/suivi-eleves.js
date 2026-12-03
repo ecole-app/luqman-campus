@@ -16,7 +16,12 @@
   document.head.appendChild(css);
 
   const jjmmaa = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
-  const erreurMsg = e => estReseau(e) ? 'Pas de connexion : cet écran a besoin du réseau.' : (e.message || String(e));
+  const traduire = m => /stages_eleves.*check/i.test(m) ? 'Le stage ne peut pas durer plus de 60 jours, et la fin doit suivre le début.'
+    : /violates check constraint/i.test(m) ? 'Une valeur saisie est refusée (longueur, format ou date hors limites). Vérifiez les champs.' : m;
+  const erreurMsg = e => estReseau(e) ? 'Pas de connexion : cet écran a besoin du réseau.' : traduire(e.message || String(e));
+  // Après une erreur, l'écran est redessiné depuis le serveur : on garde ce que la personne avait saisi.
+  const garder = () => { const o = {}; document.querySelectorAll('#vue [id]').forEach(e => { if (e.type === 'checkbox') o[e.id] = e.checked; else if ('value' in e) o[e.id] = e.value; }); return o; };
+  const rendre = o => Object.entries(o).forEach(([id, v]) => { const e = document.getElementById(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
   const tag = (t, c) => `<span class="tag ${c || ''}">${esc(t)}</span>`;
   const aujourdhui = () => new Date().toLocaleDateString('sv', { timeZone: 'Europe/Paris' });
   const nomEl = e => `${e.nom} ${e.prenom}`;
@@ -116,7 +121,7 @@
     const ret = $('#d-retour'); if (ret) ret.onclick = async () => { R.dossier = null; S.message = null; await rech(); };
     if (!R.dossier || !R.fiche) return;
     const a = anneeActive(), el = R.dossier;
-    const fin = async (r, ok) => { if (r.error) { R.err = erreurMsg(r.error); return refaire(); } R.err = ''; dire('ok', ok); await rech(); };
+    const fin = async (r, ok) => { if (r.error) { const sn = garder(); R.err = erreurMsg(r.error); refaire(); return rendre(sn); } R.err = ''; dire('ok', ok); await rech(); };
     $('#s-ok').onclick = async () => fin(await enregistrer('suivi_annuel_eleves', { eleve_id: el, annee_id: a.annee_id }, { redoublant: $('#s-redoublant').checked, etablissement_precedent: $('#s-etab').value.trim() || null, projet_accompagnement: $('#s-projet').value, observations: $('#s-obs').value.trim() || null }), 'Suivi enregistré.');
     document.querySelectorAll('[data-socle]').forEach(s => s.onchange = async () => {
       const comp = s.dataset.socle;
@@ -129,20 +134,16 @@
     const pok = $('#px-ok'); if (pok) pok.onclick = async () => {
       R.brPix = { type: $('#px-type').value, date: $('#px-date').value, score: $('#px-score').value, niveau: $('#px-niveau').value };
       const ligne = { eleve_id: el, annee_id: a.annee_id, type: R.brPix.type, date_passage: R.brPix.date, score: R.brPix.score === '' ? null : Number(R.brPix.score), niveau_global: R.brPix.niveau === '' ? null : Number(R.brPix.niveau) };
-      const r = await sb.from('pix_resultats').insert(ligne); if (r.error) { R.err = /unique|duplicate/i.test(r.error.message) ? 'Ce résultat est déjà enregistré à cette date.' : erreurMsg(r.error); return refaire(); }
+      const r = await sb.from('pix_resultats').insert(ligne); if (r.error) { R.err = /unique|duplicate/i.test(r.error.message) ? 'Ce résultat est déjà enregistré à cette date.' : erreurMsg(r.error); const sn = garder(); refaire(); return rendre(sn); }
       R.formPix = false; R.brPix = null; R.err = ''; dire('ok', 'Résultat Pix ajouté.'); await rech(); };
     document.querySelectorAll('[data-pix-suppr]').forEach(b => b.onclick = async () => {
       if (R.confirmer !== b.dataset.pixSuppr) { R.confirmer = b.dataset.pixSuppr; return refaire(); }
       R.confirmer = ''; await fin(await sb.from('pix_resultats').delete().eq('id', b.dataset.pixSuppr), 'Résultat supprimé.'); });
     document.querySelectorAll('[data-o-ok]').forEach(b => b.onclick = async () => {
-      const ph = b.dataset.oOk; let err = null;
-      for (const r of [1, 2, 3]) { const v = $(`#o-${ph}-v${r}`).value;
-        const x = v ? await enregistrer('orientation_voeux', { eleve_id: el, annee_id: a.annee_id, phase: ph, rang: r }, { voie: v }) : await sb.from('orientation_voeux').delete().match({ eleve_id: el, annee_id: a.annee_id, phase: ph, rang: r });
-        if (x.error) { err = x.error; break; } }
-      if (!err) { const ligne = { proposition_conseil: $(`#o-${ph}-prop`).value || null, avis_conseil: $(`#o-${ph}-avis`).value.trim() || null };
-        if ($(`#o-${ph}-dec`)) { ligne.decision = $(`#o-${ph}-dec`).value || null; ligne.decision_le = $(`#o-${ph}-date`).value || null; }
-        const x = await enregistrer('orientation_decisions', { eleve_id: el, annee_id: a.annee_id, phase: ph }, ligne); if (x.error) err = x.error; }
-      await fin({ error: err }, 'Orientation enregistrée.'); });
+      const ph = b.dataset.oOk, avec = !!$(`#o-${ph}-dec`);
+      const r = await sb.rpc('enregistrer_orientation', { p_eleve: el, p_phase: ph, p_voeux: [1, 2, 3].map(n => $(`#o-${ph}-v${n}`).value), p_proposition: $(`#o-${ph}-prop`).value || null, p_avis: $(`#o-${ph}-avis`).value.trim() || null,
+        p_decision: avec ? ($(`#o-${ph}-dec`).value || null) : null, p_decision_le: avec ? ($(`#o-${ph}-date`).value || null) : null, p_avec_decision: avec });
+      await fin(r, 'Orientation enregistrée.'); });
   }
 
   // =====================================================================
@@ -193,7 +194,8 @@
     document.querySelectorAll('[data-st-suppr]').forEach(b => b.onclick = async () => {
       if (T.confirmer !== b.dataset.stSuppr) { T.confirmer = b.dataset.stSuppr; return refaire(); }
       T.confirmer = ''; const r = await sb.from('stages_eleves').delete().eq('id', b.dataset.stSuppr); dire(r.error ? 'err' : 'ok', r.error ? erreurMsg(r.error) : 'Stage supprimé.'); await rech(); });
-    const cl = $('#st-classe'); if (cl) cl.onchange = () => { T.classe = cl.value; T.form = { ...T.form, classe: cl.value, eleve: '' }; refaire(); };
+    const lireStage = () => ({ type: $('#st-type').value, ent: $('#st-ent').value, debut: $('#st-debut').value, fin: $('#st-fin').value, tuteur: $('#st-tuteur').value, obs: $('#st-obs').value, conv: $('#st-conv').checked, rapport: $('#st-rapport').checked });
+    const cl = $('#st-classe'); if (cl) cl.onchange = () => { T.classe = cl.value; T.form = { ...T.form, ...lireStage(), classe: cl.value, eleve: '' }; refaire(); };
     const an = $('#st-annul'); if (an) an.onclick = () => { T.form = null; T.err = ''; refaire(); };
     const ok = $('#st-ok'); if (ok) ok.onclick = async () => {
       const f = T.form, v = { eleve: $('#st-eleve').value, type: $('#st-type').value, ent: $('#st-ent').value, debut: $('#st-debut').value, fin: $('#st-fin').value, tuteur: $('#st-tuteur').value, obs: $('#st-obs').value, conv: $('#st-conv').checked, rapport: $('#st-rapport').checked };

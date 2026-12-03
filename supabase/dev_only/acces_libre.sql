@@ -156,6 +156,9 @@ grant execute on function public.peut_dossier_classe(uuid), public.peut_dossier_
   public.planifier_rdv(uuid, uuid, uuid, time, text, text), public.changer_rdv(uuid, text, text), public.retirer_rdv(uuid), public.creneaux_rencontre(uuid, uuid),
   public.tableau_resultats(uuid, uuid), public.fiche_suivi_eleve(uuid) to anon;
 
+-- ---- Corrections mineures (0031)
+grant execute on function public.enregistrer_orientation(uuid, text, text[], text, text, text, date, boolean) to anon;
+
 -- ---- Étape 14 : responsables légaux, notifications, annuaire ----
 grant select, insert, update, delete on public.responsables_legaux, public.eleve_responsables, public.reglages_notifications to anon;
 grant execute on function public.responsable_visible(uuid), public.lier_responsable(uuid, uuid, text, boolean, boolean, boolean), public.responsables_eleve(uuid),

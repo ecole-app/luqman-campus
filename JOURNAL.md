@@ -318,3 +318,10 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Points 86 à 90 pour le directeur. Registre et durées RGPD complétés.
 - Pas fait : envoi des notifications, autres langues, import des responsables.
 - **Pour installer sur le projet de test (PC connecté)** : `0029`, puis `0030`, puis relancer `acces_libre.sql` en entier ; pas de fonction à redéployer. **Non installé** (accès au PC coupé).
+
+## 2026-12-03 — Corrections mineures des étapes 12 et 13
+- Migration `0031_corrections_mineures.sql` : marques de rendus effacées quand le mode repasse à « aucun » ou quand la ligne du cahier disparaît ; limite de 60 questions protégée par un verrou ; dossier de l'élève écrit dans l'année active seulement (hors direction) ; suppression des entreprises de stage réservée à la vie scolaire ; rencontre non modifiable quand elle a des rendez-vous, réservation refusée dans le passé ; professeur principal obligatoirement professeur (ou direction, CPE, administrateur) ; fonction `enregistrer_orientation` (vœux, proposition et décision en un seul enregistrement, rien de vide créé).
+- Appli : saisies conservées après une erreur (dossier, Pix, stages, changement de classe), erreurs de contraintes traduites ; cache `lc-app-v31`.
+- Tests : `test:db` 388, `test:ecrans` 405.
+- Pas corrigé (décision du directeur ou plus gros) : purge des entreprises de stage, copie en journal d'audit. Voir `docs/AMELIORATIONS.md`.
+- **Pour installer** : `0031`, puis relancer `acces_libre.sql` en entier.

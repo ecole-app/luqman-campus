@@ -1,23 +1,13 @@
 # Améliorations possibles (liste groupée)
 
-Tout ce qui est connu et pas encore fait, regroupé par thème. Mis à jour le 3-12-2026, après les étapes 13 et 14.
+Tout ce qui est connu et pas encore fait, regroupé par thème. Mis à jour le 3-12-2026, après les étapes 13 et 14 et la migration `0031` (corrections mineures : rendus du cahier, limite QCM, année active du dossier, suppression des entreprises, rencontres figées, professeur principal, orientation atomique, saisies conservées après erreur).
 Légende : **[A]** à faire d'abord (petit, utile) · **[B]** utile, plus gros · **[C]** confort ou plus tard · **(dir.)** demande une décision du directeur (voir `A-VALIDER-AVEC-LE-DIRECTEUR.md`).
 
 ## 1. Restes de l'étape 12 (relecture, à vérifier)
-- **[A]** `rendu_mode` : le professeur peut le modifier directement (politique `cahier_ecriture`) sans effacer les marques de rendus déjà saisies. Ajouter un déclencheur qui vide ou signale les marques quand le mode passe à « papier » ou « aucun ».
-- **[A]** Les marques de `rendus_devoirs` survivent à la suppression de la ligne du cahier : elles réapparaissent si le cahier est réécrit en « papier ». Les supprimer avec la ligne (ou clé étrangère en cascade).
-- **[A]** Limite de 60 questions par QCM : contrôlée par un simple comptage, sans verrou. Deux ajouts simultanés peuvent dépasser. Verrouiller (`for update` sur la banque) dans le déclencheur.
 - **[C]** QCM et ressources : pas de dossiers ni d'étiquettes, pas de recherche, pas d'import/export.
 
 ## 2. Restes de l'étape 13 (relecture indépendante, non corrigés)
-- **[A]** Front, stages : changer la classe dans le formulaire réécrit le brouillon sans relire les champs (dates, tuteur, observations perdus). Même défaut dans le dossier de l'élève après une erreur d'enregistrement.
-- **[A]** Front, orientation : l'enregistrement fait 3 requêtes de vœux puis la décision ; une erreur au milieu laisse un enregistrement partiel, et un enregistrement vide crée une ligne vide. Passer par une fonction unique en base.
-- **[A]** Front, stages : l'erreur « plus de 60 jours » s'affiche brute (« violates check constraint »). Traduire les erreurs de contraintes.
-- **[B]** Écriture sur une année passée : un professeur principal peut écrire socle, Pix ou orientation sur une année clôturée (l'année n'est remplacée que si elle est nulle). Limiter à l'année active (sauf direction).
-- **[B]** Entreprises de stage : tout professeur principal peut supprimer toutes les entreprises. Réserver la suppression à la vie scolaire, ou au créateur.
 - **[B]** `entreprises_stage` n'est dans aucune règle de purge (contacts professionnels sans limite de durée). **(dir.)** durée (point 83).
-- **[B]** Rencontres : la vie scolaire peut changer durée, début ou classe d'une rencontre qui a déjà des rendez-vous (ils disparaissent de la grille). Interdire ces changements s'il existe des rendez-vous. Accepte aussi une rencontre dont la date est passée.
-- **[B]** Professeur principal : le droit repose sur `classes.prof_principal_id` ; si un assistant d'éducation est désigné professeur principal, il obtient le dossier complet. Contrôler la désignation (rôle professeur obligatoire).
 - **[C]** Journal d'audit : la copie du projet d'accompagnement et de l'orientation y reste 12 mois. À signaler au DPD.
 - **[B]** Import du fichier Pix Orga ; épreuves du brevet et leurs notes ; historique des classes d'une année à l'autre ; choix des créneaux par les familles (phase 2).
 
