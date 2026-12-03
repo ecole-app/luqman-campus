@@ -17,10 +17,10 @@ h3 { font-weight: 600; letter-spacing: -.01em; }
 th { letter-spacing: .04em; }
 td, .tablewrap { font-variant-numeric: tabular-nums; }
 
-header { position: sticky; top: 0; z-index: 8; background: rgba(10,46,42,.8);
+header { position: sticky; top: 0; z-index: 8; background: color-mix(in srgb, var(--vert) 82%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   border-bottom: 1px solid rgba(255,255,255,.14); }
-nav { background: rgba(245,245,247,.82); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+nav { background: color-mix(in srgb, var(--sable) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   border-bottom: .5px solid rgba(0,0,0,.1); }
 nav .rub { transition: transform .14s var(--ease-out), background-color .2s var(--ease-out), color .2s var(--ease-out); }
 nav .rub:active, nav button:active { transform: scale(.96); transition-duration: .06s; }
@@ -29,8 +29,8 @@ nav button { transition: color .2s var(--ease-out), border-color .2s var(--ease-
 .carte { border: .5px solid rgba(0,0,0,.09); border-radius: 16px; box-shadow: var(--ombre-sm); }
 input, select, textarea { border: 1px solid rgba(0,0,0,.12); border-radius: 10px; background: rgba(120,120,128,.08);
   transition: border-color .2s var(--ease-out), background-color .2s var(--ease-out), box-shadow .2s var(--ease-out); }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--sarcelle); background: #fff; box-shadow: 0 0 0 4px rgba(13,148,136,.16); }
-:focus-visible { outline: 3px solid rgba(13,148,136,.45); outline-offset: 2px; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--sarcelle); background: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--sarcelle) 18%, transparent); }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--sarcelle) 50%, transparent); outline-offset: 2px; }
 header :focus-visible { outline-color: rgba(255,255,255,.75); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 button, a, .rub { touch-action: manipulation; }
@@ -46,6 +46,13 @@ th, td { border-bottom-color: rgba(0,0,0,.07); }
 @keyframes lc-entree { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 main > * { animation: lc-entree .35s var(--ease-out) both; }
 
+/* Tailles cohérentes : boutons, onglets, cases à cocher */
+button.b { font-size: 14px; }
+nav button { font-size: 14.5px; }
+input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-color: var(--sarcelle); vertical-align: -3px; margin: 0 6px 0 0; }
+input[type=range] { accent-color: var(--sarcelle); padding: 0; background: none; border: 0; box-shadow: none; }
+label { font-size: 14px; }
+
 @media (max-width: 700px) {
   button.b, nav .rub { min-height: 40px; }
 }
@@ -54,11 +61,25 @@ main > * { animation: lc-entree .35s var(--ease-out) both; }
   nav .rub:active, nav button:active, button.b:active { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  header { background: #0A2E2A; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  nav { background: #f5f5f7; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  header { background: var(--vert); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  nav { background: var(--sable); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
   .carte { border: 1px solid #1d1d1f; }
-  header { background: #0A2E2A; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  header { background: var(--vert); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+/* ---------- Thèmes de couleurs (réglage « Apparence ») ---------- */
+html[data-theme="nuit"]    { --vert:#14213D; --or:#FCA311; --sarcelle:#3A5BA0; --sable:#F4F6FA; --filet:rgba(20,33,61,.12); }
+html[data-theme="prune"]   { --vert:#4A1942; --or:#E07A5F; --sarcelle:#8E4585; --sable:#FAF5F8; --filet:rgba(74,25,66,.12); }
+html[data-theme="ardoise"] { --vert:#2F3B45; --or:#2F7D6D; --sarcelle:#2F7D6D; --sable:#F3F4F5; --filet:rgba(47,59,69,.13); }
+html[data-theme="prairie"] { --vert:#1F4D2B; --or:#F2A541; --sarcelle:#4C8C4A; --sable:#F5F7F0; --filet:rgba(31,77,43,.13); }
+html[data-theme] nav .rub.on { background: var(--vert); }
+
+/* ---------- Polices (réglage « Apparence ») ---------- */
+html[data-typo="classique"] body, html[data-typo="classique"] body * { font-family: 'DM Sans', system-ui, sans-serif !important; }
+html[data-typo="classique"] h1, html[data-typo="classique"] h2 { font-family: 'Playfair Display', serif !important; }
+html[data-typo="lisible"] body, html[data-typo="lisible"] body * { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif !important; }
+html[data-typo="arrondie"] body, html[data-typo="arrondie"] body * { font-family: 'Nunito', system-ui, sans-serif !important; }
+html.lc-dys body, html.lc-dys body * { font-family: Verdana, Tahoma, sans-serif !important; }
+
 }
