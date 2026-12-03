@@ -345,3 +345,5 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 
 ## 2026-12-03 — Design de la démo dans l’appli réelle
 - `apple.css` reprend le design de la démo : barre verte pleine, menu à soulignement doré, titres Playfair, cartes arrondies, fond sable. Police par défaut = « Classique » (DM Sans + Playfair) ; « Moderne » (police de l’appareil) devient un choix. La mise à jour de l’appli installée est forcée (revalidation du cache + rechargement une fois). Cache v37.
+
+- Finitions : barres de défilement du menu masquées, marges réduites sur téléphone. Cache v38.
