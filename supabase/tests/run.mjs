@@ -49,6 +49,7 @@ await db.exec(readFileSync(new URL('../migrations/0027_accueil_agenda_services.s
 await db.exec(readFileSync(new URL('../migrations/0028_cahier_ressources_qcm.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0029_resultats_orientation_stage_rencontres.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0030_annuaires_notifications_accessibilite.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0031_corrections_mineures.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -2325,6 +2326,60 @@ await test('étape 13 (relecture) — rencontres : créneau avec secondes refus�
   await db.exec(`delete from rencontres_rdv where id = '${id}'`);
   return !sec.ok && a.ok && !b.ok && conf.ok && n1.statut === 'confirme' && n1.note === 'Famille dispo mardi' && eff.ok && n2.note === null
     || JSON.stringify([sec.ok, a.err, b.ok, conf.err, n1, eff.err, n2]); });
+// ---------- Corrections mineures (0031) ----------
+await test('0031 — rendus : les marques disparaissent quand le mode repasse à « aucun » et avec la ligne du cahier', async () => {
+  await db.exec(`update cahier_textes set rendu_mode = 'papier' where cours_id = '${c12}'`);
+  await as('prof', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`);
+  const n1 = await un(`select count(*)::int n from rendus_devoirs where cours_id = '${c12}'`);
+  const up = await as('prof', `update cahier_textes set rendu_mode = 'aucun' where cours_id = '${c12}'`);
+  const n2 = await un(`select count(*)::int n from rendus_devoirs where cours_id = '${c12}'`);
+  await db.exec(`update cahier_textes set rendu_mode = 'papier' where cours_id = '${c12}'`);
+  await as('prof', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`);
+  await db.exec(`delete from cahier_textes where cours_id = '${c12}'`);
+  const n3 = await un(`select count(*)::int n from rendus_devoirs where cours_id = '${c12}'`);
+  return n1.n === 1 && up.ok && n2.n === 0 && n3.n === 0 || JSON.stringify([n1, up.err, n2, n3]); });
+await test('0031 — dossier : hors direction, écriture dans l’année active seulement', async () => {
+  await db.exec(`insert into annees_scolaires(id, libelle, debut, fin, active) values ('00000000-0000-0000-0000-0000000031a0', '2020-2021', '2020-09-01', '2021-07-04', false)`);
+  const ins = id => as(id, `insert into socle_brevet(eleve_id, annee_id, composante, niveau) values ('${e12a}', '00000000-0000-0000-0000-0000000031a0', 'langue_francaise', 3)`);
+  const pp = await ins('prof2'), dir = await ins('dir');
+  const maj = await as('prof2', `update socle_brevet set niveau = 4 where annee_id = '00000000-0000-0000-0000-0000000031a0'`), majD = await as('dir', `update socle_brevet set niveau = 4 where annee_id = '00000000-0000-0000-0000-0000000031a0' returning niveau`);
+  const act = await as('prof2', `insert into socle_brevet(eleve_id, composante, niveau) values ('${e12b}', 'langue_francaise', 3) returning id`);
+  await db.exec(`delete from socle_brevet where annee_id = '00000000-0000-0000-0000-0000000031a0' or (eleve_id = '${e12b}' and composante = 'langue_francaise'); delete from annees_scolaires where id = '00000000-0000-0000-0000-0000000031a0'`);
+  return !pp.ok && dir.ok && !maj.ok && majD.ok && majD.res.rows[0].niveau === 4 && act.ok || JSON.stringify([pp.ok, dir.err, maj.ok, majD.err, act.err]); });
+await test('0031 — entreprises : le professeur principal ajoute et modifie, seule la vie scolaire supprime', async () => {
+  const a = await as('prof2', `insert into entreprises_stage(nom) values ('Entreprise PP') returning id`), id = a.res?.rows?.[0]?.id;
+  const m = await as('prof2', `update entreprises_stage set ville = 'Lyon' where id = '${id}' returning id`), d1 = await as('prof2', `delete from entreprises_stage where id = '${id}' returning id`);
+  const reste = await un(`select count(*)::int n from entreprises_stage where id = '${id}'`), d2 = await as('vs2', `delete from entreprises_stage where id = '${id}' returning id`);
+  return a.ok && m.ok && m.res.rows.length === 1 && (!d1.ok || d1.res.rows.length === 0) && reste.n === 1 && d2.ok && d2.res.rows.length === 1 || JSON.stringify([a.err, m.err, d1.ok, reste, d2.err]); });
+await test('0031 — rencontres : pas de réservation dans le passé, pas de changement d’horaires quand il y a des rendez-vous', async () => {
+  const se = await as('vs2', `insert into rencontres_sessions(titre, jour, debut, fin, duree_min) values ('Rencontre figée', '2030-06-11', '17:00', '18:00', 10) returning id`), id = se.res?.rows?.[0]?.id;
+  const rdv = await as('vs2', `select planifier_rdv('${id}', '${U.prof}', '${e12a}', '17:10', 'confirme') r`), rid = rdv.res?.rows?.[0]?.r;
+  const ch = await as('vs2', `update rencontres_sessions set duree_min = 15 where id = '${id}'`), ti = await as('vs2', `update rencontres_sessions set titre = 'Renommée' where id = '${id}' returning id`);
+  await as('vs2', `select changer_rdv('${rid}', 'annule')`);
+  const ok = await as('vs2', `update rencontres_sessions set duree_min = 15 where id = '${id}' returning id`);
+  const pas = await as('vs2', `insert into rencontres_sessions(titre, jour, debut, fin, duree_min) values ('Passée', '2020-01-10', '17:00', '18:00', 10) returning id`), pid = pas.res?.rows?.[0]?.id;
+  const pr = await as('vs2', `select planifier_rdv('${pid}', '${U.prof}', '${e12a}', '17:00', 'confirme')`);
+  await db.exec(`delete from rencontres_rdv where session_id in ('${id}', '${pid}'); delete from rencontres_sessions where id in ('${id}', '${pid}')`);
+  return se.ok && rdv.ok && !ch.ok && /rendez-vous/.test(ch.err) && ti.ok && ti.res.rows.length === 1 && ok.ok && ok.res.rows.length === 1 && pas.ok && !pr.ok && /déjà passée/.test(pr.err)
+    || JSON.stringify([se.err, rdv.err, ch.ok, ti.err, ok.err, pr.err]); });
+await test('0031 — professeur principal : désigner un assistant d’éducation est refusé', async () => {
+  const cl = (await un(`select id from classes where nom = '6e A'`)).id;
+  const avant = (await un(`select prof_principal_id p from classes where id = '${cl}'`)).p;
+  const vs = await as('dir', `update classes set prof_principal_id = '${U.vs2}' where id = '${cl}'`), el = await as('dir', `update classes set prof_principal_id = '${U.eleve}' where id = '${cl}'`);
+  const ok = await as('dir', `update classes set prof_principal_id = '${U.prof3}' where id = '${cl}' returning id`), nul = await as('dir', `update classes set prof_principal_id = null where id = '${cl}' returning id`);
+  await db.exec(`update classes set prof_principal_id = ${avant ? `'${avant}'` : 'null'} where id = '${cl}'`);
+  return !vs.ok && /professeur principal/i.test(vs.err) && !el.ok && ok.ok && nul.ok || JSON.stringify([vs.ok, vs.err, el.ok, ok.err, nul.err]); });
+await test('0031 — orientation : enregistrement atomique, rien de vide créé, décision réservée à la direction', async () => {
+  const f = (u, v, prop, avis, avec = false, dec = null, le = null) => as(u, `select enregistrer_orientation('${e12b}', 'provisoire', '${v}'::text[], ${prop ? `'${prop}'` : 'null'}, ${avis ? `'${avis}'` : 'null'}, ${dec ? `'${dec}'` : 'null'}, ${le ? `'${le}'::date` : 'null'}, ${avec})`);
+  const vide = await f('prof2', '{"","",""}', null, null), nv = await un(`select (select count(*)::int from orientation_voeux where eleve_id = '${e12b}') v, (select count(*)::int from orientation_decisions where eleve_id = '${e12b}') d`);
+  const a = await f('prof2', '{"seconde_pro","cap",""}', 'cap', 'Avis'), v1 = await un(`select count(*)::int n from orientation_voeux where eleve_id = '${e12b}'`);
+  const mauvais = await f('prof2', '{"autre","inconnue",""}', 'cap', 'Autre avis'), v2 = await un(`select (select voie from orientation_voeux where eleve_id = '${e12b}' and rang = 1) r1, (select avis_conseil from orientation_decisions where eleve_id = '${e12b}') avis`);
+  const dec = await f('prof2', '{"seconde_pro","cap",""}', 'cap', 'Avis', true, 'cap', '2026-06-10'), dir = await f('dir', '{"seconde_pro","cap",""}', 'cap', 'Avis', true, 'cap', '2026-06-10');
+  const sans = await f('prof2', '{"seconde_pro","",""}', 'cap', 'Avis 2'), fin = await un(`select decision, avis_conseil, (select count(*)::int from orientation_voeux where eleve_id = '${e12b}') v from orientation_decisions where eleve_id = '${e12b}'`);
+  const anon = await as('anon', `select enregistrer_orientation('${e12b}', 'provisoire', '{"","",""}'::text[], null, null)`);
+  await as('dir', `delete from orientation_decisions where eleve_id = '${e12b}'`); await db.exec(`delete from orientation_voeux where eleve_id = '${e12b}'`);
+  return vide.ok && nv.v === 0 && nv.d === 0 && a.ok && v1.n === 2 && !mauvais.ok && v2.r1 === 'seconde_pro' && v2.avis === 'Avis' && !dec.ok && dir.ok && sans.ok && fin.decision === 'cap' && fin.avis_conseil === 'Avis 2' && fin.v === 1 && !anon.ok
+    || JSON.stringify([vide.err, nv, a.err, v1, mauvais.ok, v2, dec.ok, dir.err, sans.err, fin, anon.ok]); });
 // ---------- Étape 14 : annuaire, responsables légaux, notifications, accessibilité ----------
 const S14 = {};
 await test('étape 14 — responsables légaux : écriture par la vie scolaire, lecture par le professeur principal pour sa classe, jamais par les autres', async () => {

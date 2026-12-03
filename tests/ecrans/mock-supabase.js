@@ -526,7 +526,7 @@
   HOOKS.socle_brevet = dossierHook('socle_brevet', ['eleve_id', 'annee_id', 'composante']);
   HOOKS.orientation_voeux = dossierHook('orientation_voeux', ['eleve_id', 'annee_id', 'phase', 'rang']);
   HOOKS.orientation_decisions = dossierHook('orientation_decisions', ['eleve_id', 'annee_id', 'phase']);
-  HOOKS.stages_eleves = o => { o.annee_id = o.annee_id || anneeId(); unique('stages_eleves', o, ['eleve_id', 'annee_id', 'type']); if (o.fin < o.debut) throw new Error('violates check constraint'); return o; };
+  HOOKS.stages_eleves = o => { o.annee_id = o.annee_id || anneeId(); unique('stages_eleves', o, ['eleve_id', 'annee_id', 'type']); if (o.fin < o.debut || (new Date(o.fin) - new Date(o.debut)) / 864e5 > 60) throw new Error('new row for relation "stages_eleves" violates check constraint "stages_eleves_check"'); return o; };
   HOOKS.pix_resultats = o => { o.annee_id = o.annee_id || anneeId(); unique('pix_resultats', o, ['eleve_id', 'type', 'date_passage']); if (o.date_passage > new Date().toLocaleDateString('sv')) throw new Error('violates check constraint'); return o; };
   HOOKS.entreprises_stage = o => { if (o.contact_tel && !/^[0-9 +().-]{6,30}$/.test(o.contact_tel)) throw new Error('violates check constraint "contact_tel"'); if (o.contact_mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.contact_mail)) throw new Error('violates check constraint "contact_mail"'); return o; };
   HOOKS.rencontres_sessions = o => { o.duree_min = o.duree_min || 10; return o; };
@@ -561,6 +561,14 @@
   HOOKS.reglages_notifications = o => { if (Array.isArray(o.jours_repos) && o.jours_repos.some(j => j < 1 || j > 7)) throw new Error('violates check constraint "reglages_notifications_jours_repos_check"'); o.actives = o.actives !== false; return o; };
   HOOKS.responsables_legaux = o => { if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) throw new Error('violates check constraint "responsables_legaux_email_check"'); return o; };
   Object.assign(RPC, {
+    enregistrer_orientation({ p_eleve, p_phase, p_voeux, p_proposition, p_avis, p_decision, p_decision_le, p_avec_decision }) {
+      const an = anneeId(); if (!['provisoire', 'definitif'].includes(p_phase) || !Array.isArray(p_voeux) || p_voeux.length !== 3) throw new Error('Appel invalide.');
+      p_voeux.forEach((v, i) => { const k = x => x.eleve_id === p_eleve && x.annee_id === an && x.phase === p_phase && x.rang === i + 1, ix = DB.orientation_voeux.findIndex(k);
+        if (!v) { if (ix >= 0) DB.orientation_voeux.splice(ix, 1); } else if (ix >= 0) DB.orientation_voeux[ix].voie = v; else DB.orientation_voeux.push({ id: uid(), eleve_id: p_eleve, annee_id: an, phase: p_phase, rang: i + 1, voie: v }); });
+      const d = DB.orientation_decisions.find(x => x.eleve_id === p_eleve && x.annee_id === an && x.phase === p_phase), vide = !p_proposition && !p_avis && (!p_avec_decision || (!p_decision && !p_decision_le));
+      if (d || !vide) { const v = { proposition_conseil: p_proposition || null, avis_conseil: p_avis || null }; if (p_avec_decision) { v.decision = p_decision || null; v.decision_le = p_decision_le || null; }
+        if (d) Object.assign(d, v); else DB.orientation_decisions.push({ id: uid(), eleve_id: p_eleve, annee_id: an, phase: p_phase, decision: null, decision_le: null, ...v }); }
+      return null; },
     annuaire_equipe() { return [{ id: 'p-1', nom: 'Martin', prenom: 'Léa', roles: ['professeur', 'professeur_principal'], matieres: ['Mathématiques'], classes: ['5e A'], pp_classes: ['5e A'] },
       { id: 'p-2', nom: 'Durand', prenom: 'Paul', roles: ['cpe'], matieres: [], classes: [], pp_classes: [] }]; },
     responsables_eleve({ p_eleve }) { return DB.eleve_responsables.filter(l => l.eleve_id === p_eleve).map(l => { const r = DB.responsables_legaux.find(x => x.id === l.responsable_id) || {};

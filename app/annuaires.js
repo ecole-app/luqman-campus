@@ -21,7 +21,7 @@
   `;
   document.head.appendChild(css);
 
-  const erreurMsg = e => estReseau(e) ? 'Pas de connexion : cet écran a besoin du réseau.' : (e.message || String(e));
+  const erreurMsg = e => estReseau(e) ? 'Pas de connexion : cet écran a besoin du réseau.' : (/violates check constraint/i.test(e.message || '') ? 'Une valeur saisie est refusée (longueur, format ou date hors limites). Vérifiez les champs.' : (e.message || String(e)));
   const nomEl = e => `${e.nom} ${e.prenom}`;
   const LIENS_RESP = { pere: 'Père', mere: 'Mère', tuteur: 'Tuteur', tutrice: 'Tutrice', grand_parent: 'Grand-parent', autre: 'Autre' };
   const LIB_ROLE = { administrateur: 'Administrateur', direction: 'Direction', cpe: 'CPE', vie_scolaire: 'Assistant d’éducation', professeur: 'Professeur', professeur_principal: 'Professeur principal' };
