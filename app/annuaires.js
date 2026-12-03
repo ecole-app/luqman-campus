@@ -21,7 +21,7 @@
     .an-theme { flex-direction:row !important; align-items:center; gap:10px !important; font-weight:600; }
     .an-sw { width:30px; height:30px; border-radius:50%; display:inline-flex; align-items:flex-end; justify-content:flex-end; flex:none; } .an-sw i { width:13px; height:13px; border-radius:50%; border:2px solid #fff; }
     .an-typo b { font-size:22px; line-height:1; } .an-typo span { font-weight:600; font-size:14px; } .an-typo small { color:var(--doux); font-size:12px; }
-    .an-typo[data-typo-ex="classique"] b { font-family:'Playfair Display',serif !important; } .an-typo[data-typo-ex="lisible"] b { font-family:'Atkinson Hyperlegible',sans-serif !important; } .an-typo[data-typo-ex="arrondie"] b { font-family:'Nunito',sans-serif !important; }
+    .an-typo[data-typo-ex="classique"] b { font-family:'Playfair Display',serif !important; } .an-typo[data-typo-ex="systeme"] b { font-family:system-ui,sans-serif !important; } .an-typo[data-typo-ex="lisible"] b { font-family:'Atkinson Hyperlegible',sans-serif !important; } .an-typo[data-typo-ex="arrondie"] b { font-family:'Nunito',sans-serif !important; }
     .an-cases { display:flex; flex-direction:column; gap:8px; margin:10px 0 14px; }
     html.lc-contraste { --texte:#000; --doux:#222; --filet:#555; } html.lc-contraste body { background:#fff; }
     html.lc-dys body { font-family:Verdana, Tahoma, sans-serif; letter-spacing:.04em; word-spacing:.12em; line-height:1.7; }
@@ -42,16 +42,16 @@
   // ---------- Accessibilité : appliquée dès le chargement (copie locale), puis synchronisée avec le compte ----------
   const CLE_ACC = 'lc_accessibilite';
   const THEMES = [['luqman', 'Luqmân', '#0A2E2A', '#D4A017'], ['nuit', 'Bleu nuit', '#14213D', '#FCA311'], ['prune', 'Prune', '#4A1942', '#E07A5F'], ['ardoise', 'Ardoise', '#2F3B45', '#2F7D6D'], ['prairie', 'Prairie', '#1F4D2B', '#F2A541']];
-  const TYPOS = [['systeme', 'Moderne', 'Police de votre appareil, sobre et rapide'], ['classique', 'Classique', 'DM Sans et titres élégants'], ['lisible', 'Très lisible', 'Atkinson, conçue pour limiter les confusions de lettres'], ['arrondie', 'Douce', 'Nunito, formes arrondies et chaleureuses']];
-  const ACC_DEFAUT = { taille: 100, contraste: false, police_dys: false, mouvement_reduit: false, langue: 'fr', theme: 'luqman', typo: 'systeme' };
+  const TYPOS = [['classique', 'Classique', 'DM Sans et titres élégants, comme la démo'], ['systeme', 'Moderne', 'Police de votre appareil, sobre et rapide'], ['lisible', 'Très lisible', 'Atkinson, conçue pour limiter les confusions de lettres'], ['arrondie', 'Douce', 'Nunito, formes arrondies et chaleureuses']];
+  const ACC_DEFAUT = { taille: 100, contraste: false, police_dys: false, mouvement_reduit: false, langue: 'fr', theme: 'luqman', typo: 'classique' };
   const accOk = a => { const o = a && typeof a === 'object' ? a : {}, t = Number(o.taille); return { taille: Number.isInteger(t) && t >= 100 && t <= 160 ? t : 100, contraste: o.contraste === true, police_dys: o.police_dys === true, mouvement_reduit: o.mouvement_reduit === true, langue: 'fr',
-    theme: THEMES.some(x => x[0] === o.theme) ? o.theme : 'luqman', typo: TYPOS.some(x => x[0] === o.typo) ? o.typo : 'systeme' }; };
+    theme: THEMES.some(x => x[0] === o.theme) ? o.theme : 'luqman', typo: TYPOS.some(x => x[0] === o.typo) ? o.typo : 'classique' }; };
   function appliquerAcc(a) {
     const r = document.documentElement, v = accOk(a);
     r.style.zoom = v.taille === 100 ? '' : String(v.taille / 100);   // agrandit tout de la même façon (texte, boutons, cases)
     r.classList.toggle('lc-contraste', v.contraste); r.classList.toggle('lc-dys', v.police_dys); r.classList.toggle('lc-calme', v.mouvement_reduit);
     if (v.theme === 'luqman') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', v.theme);
-    if (v.typo === 'systeme') r.removeAttribute('data-typo'); else r.setAttribute('data-typo', v.typo);
+    if (v.typo === 'classique') r.removeAttribute('data-typo'); else r.setAttribute('data-typo', v.typo);
     r.lang = v.langue;
   }
   const accLocal = () => { try { return accOk(JSON.parse(localStorage.getItem(CLE_ACC) || 'null')); } catch (e) { return { ...ACC_DEFAUT }; } };

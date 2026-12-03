@@ -342,3 +342,6 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 ## 2026-12-03 — Apparence (thèmes, polices) + tailles cohérentes
 - Migration 0032 : `accessibilite` accepte `theme` (luqman, nuit, prune, ardoise, prairie) et `typo` (systeme, classique, lisible, arrondie). Polices Atkinson Hyperlegible et Nunito hébergées. Taille du texte par `zoom` (tout grandit pareil). Préférences : carte « Apparence et confort de lecture ». Cache v35. À installer : 0032 sur le projet de test.
 - Non fait : thème sombre (beaucoup de couleurs écrites en dur à reprendre).
+
+## 2026-12-03 — Design de la démo dans l’appli réelle
+- `apple.css` reprend le design de la démo : barre verte pleine, menu à soulignement doré, titres Playfair, cartes arrondies, fond sable. Police par défaut = « Classique » (DM Sans + Playfair) ; « Moderne » (police de l’appareil) devient un choix. La mise à jour de l’appli installée est forcée (revalidation du cache + rechargement une fois). Cache v37.
