@@ -11,7 +11,8 @@
   const PERSONNEL = [...VS, 'professeur', 'professeur_principal'];
   // Onglets réservés (les autres : tout le personnel). Liste à valider avec le directeur (point 42).
   const ROLES_ONGLET = { matieres: ADMIN, import: ADMIN, export: ADMIN, comptes: ADMIN, conservation: ADMIN,
-    tel: VS, infirmerie: VS, tdb: VS, eleves: VS, classes: VS, groupes: VS, calendrier: VS, remplacements: VS };
+    tel: VS, infirmerie: VS, tdb: VS, eleves: VS, classes: VS, groupes: VS, calendrier: VS, remplacements: VS,
+    resultats: [...ADMIN, 'cpe', 'professeur_principal'], stages: [...VS, 'professeur_principal'], responsables: [...VS, 'professeur_principal'] };
   const LIB_ROLE = { gestionnaire: 'Gestionnaire', administrateur: 'Administrateur', direction: 'Direction', cpe: 'CPE', vie_scolaire: 'Assistant d’éducation (vie scolaire)',
     professeur: 'Professeur', professeur_principal: 'Professeur principal', eleve: 'Élève', parent: 'Parent' };
   const FILES = ['lc_file', 'lc_file_notes', 'lc_file_appr'];

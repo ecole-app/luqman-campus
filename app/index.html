@@ -124,11 +124,11 @@ const dire = (t, m) => { S.message = { t, m }; };
 
 // Menu en deux rangées : les rubriques en haut, les onglets de la rubrique ouverte dessous.
 const RUBRIQUES = [['Accueil', ['accueil', 'agenda', 'planning']],
-  ['Vie scolaire', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'remplacements']],
-  ['Élèves et classes', ['eleves', 'classes', 'groupes', 'calendrier', 'edt']],
+  ['Vie scolaire', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'remplacements', 'rencontres']],
+  ['Élèves et classes', ['eleves', 'classes', 'resultats', 'stages', 'groupes', 'trombinoscope', 'responsables', 'calendrier', 'edt']],
   ['Notes et bulletins', ['notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'recap']],
   ['Pédagogie', ['pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'carnet']],
-  ['Administration', ['matieres', 'import', 'export', 'services', 'comptes', 'conservation', 'compte']]];
+  ['Administration', ['matieres', 'import', 'export', 'services', 'comptes', 'conservation', 'preferences', 'compte']]];
 const rubriqueDe = k => { const i = RUBRIQUES.findIndex(r => r[1].includes(k)); return i < 0 ? RUBRIQUES.length - 1 : i; };
 function dessinerNav() {
   const cur = rubriqueDe(S.tab), pres = ONGLETS.map(o => rubriqueDe(o[0]));
@@ -317,6 +317,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 <script src="pedagogie.js?v=3"></script>
 <script src="accueil.js?v=5"></script>
 <script src="pedagogie-2.js?v=1"></script>
+<script src="suivi-eleves.js?v=1"></script>
+<script src="annuaires.js?v=1"></script>
 <script src="connexion.js?v=2"></script>
 </body>
 </html>

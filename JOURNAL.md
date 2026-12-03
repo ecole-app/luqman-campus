@@ -298,3 +298,23 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 
 ## 2026-12-03 — Menu regroupé en rubriques
 - Les onglets du haut sont regroupés en 6 rubriques (Accueil, Vie scolaire, Élèves et classes, Notes et bulletins, Pédagogie, Administration) : une rangée de rubriques, puis les onglets de la rubrique ouverte. Cache `lc-app-v28`. Test d'écran ajouté (370).
+
+## 2026-12-03 — Étape 13 : résultats, orientation, stages, rencontres
+- Base (migration `0029_resultats_orientation_stage_rencontres.sql`) :
+  - Droits : `peut_dossier_classe` / `peut_dossier_eleve` (direction, CPE, professeur principal), `est_vs_ou_pp` ; déclencheur commun `dossier_regles` (élève et année immuables, année active par défaut).
+  - Tables : `suivi_annuel_eleves`, `socle_brevet` (8 composantes, 4 niveaux), `brevet_fiches`, `pix_resultats` (clés « 1.1 »…, niveaux 0 à 8), `orientation_voeux`, `orientation_decisions` (décision réservée à la direction par déclencheur), `entreprises_stage`, `stages_eleves`, `rencontres_sessions`, `rencontres_rdv` (écriture par fonctions seulement, deux index d'unicité).
+  - Fonctions : `tableau_resultats`, `fiche_suivi_eleve`, `planifier_rdv`, `changer_rdv`, `retirer_rdv`, `creneaux_rencontre`. `purge_regles` complétée. `acces_libre.sql` et `retirer_acces_libre.sql` : bloc « Étape 13 ».
+- Appli : nouveau fichier `suivi-eleves.js` (onglets Résultats et orientation, Stages, Rencontres ; cache `lc-app-v29`). Onglets réservés : résultats (direction, CPE, professeur principal), stages (vie scolaire, professeur principal).
+- Tests : `test:db` 371 (contre-épreuves : 5 protections retirées → échecs), `test:ecrans` 389. Points 78 à 85 pour le directeur. Registre et durées RGPD complétés.
+- Pas fait : import Pix Orga, épreuves du brevet, choix des créneaux par les familles, historique des classes d'une année à l'autre.
+- **Pour installer** : voir l’entrée de l’étape 14 (0029 puis 0030, puis `acces_libre.sql` en entier).
+
+## 2026-12-03 — Étape 14 : annuaires, responsables légaux, notifications, accessibilité
+- Base (migration `0030_annuaires_notifications_accessibilite.sql`) :
+  - Tables `responsables_legaux`, `eleve_responsables` (un seul principal par élève), `reglages_notifications` ; colonne `accessibilite` sur `reglages_utilisateur` (taille 100–160, contraste, police adaptée, animations, langue fr).
+  - Fonctions : `lier_responsable`, `responsables_eleve`, `responsable_visible`, `notifications_autorisees` (réservée à soi-même, heure de Paris), `annuaire_equipe`. `purge_regles` complétée (liens avec les élèves partis ; responsables sans élève après).
+  - Correctifs de l'étape 13 issus de la relecture indépendante (dans `0029`, non encore installée) : décision d'orientation ni déplaçable de phase ni supprimable hors direction, créneau avec secondes refusé, confirmation d'un rendez-vous qui garde la note, clés Pix réelles seulement.
+- Appli : `annuaires.js` (onglets Équipe et trombinoscope, Responsables, Préférences ; cache `lc-app-v30`). L'accessibilité est appliquée dès le chargement depuis une copie locale.
+- Points 86 à 90 pour le directeur. Registre et durées RGPD complétés.
+- Pas fait : envoi des notifications, autres langues, import des responsables.
+- **Pour installer sur le projet de test (PC connecté)** : `0029`, puis `0030`, puis relancer `acces_libre.sql` en entier ; pas de fonction à redéployer. **Non installé** (accès au PC coupé).

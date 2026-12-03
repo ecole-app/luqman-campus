@@ -9,6 +9,11 @@ Réglables dans l'appli (onglet **Données (RGPD)**). « Années » = années sc
 | Compétences (acquis du socle) | 2 années de plus | CNIL 2012-184 : les acquis du livret de compétences peuvent être gardés jusqu'à la fin du cycle (le cycle 4 dure 3 ans : 5e, 4e, 3e). |
 | Rendus de devoirs (rendu / en retard / non rendu, par élève et par cours) | année en cours (0), purgés avec la vie scolaire | Marque saisie par le professeur. |
 | Visas du cahier de textes, ressources pédagogiques (liens), banque de QCM | non purgés | Données pédagogiques et d'organisation, sans donnée d'élève. |
+| Suivi annuel, socle du brevet, fiches brevet, résultats Pix, vœux et décisions d'orientation | purgés avec les notes (année terminée) et avec les élèves partis | Données sensibles (projet d'accompagnement, orientation). |
+| Stages des élèves, rendez-vous de rencontres parents-professeurs | purgés avec la vie scolaire (année terminée) et avec les élèves partis | |
+| Entreprises de stage (contacts professionnels) | non purgées | Durée à fixer avec le directeur (point 83). |
+| Responsables légaux (coordonnées) et liens avec les élèves | liens : purgés avec les élèves partis (12 mois) ; responsables sans élève : purgés | Les responsables ne sont jamais gardés au-delà du départ de l'élève (CNIL 2012-184). Points 86 et 87. |
+| Réglages de notification et d'accessibilité | tant que le compte existe | Réglages personnels, supprimés avec le compte. |
 | Absences de professeurs (nature seulement, pas de motif) | année en cours (0), purgées avec la vie scolaire | Donnée d'organisation, sans motif de santé. L'agenda de l'établissement n'est pas personnel : non purgé. Pense-bête et réglages d'accueil : privés, effacés avec le compte de la personne. |
 | Punitions | année en cours (0) | Les punitions ne vont pas au dossier de l'élève. |
 | Sanctions | 2 années de plus | Code de l'éducation, art. R. 511-13 : avertissement effacé à la fin de l'année, blâme et mesure de responsabilisation à la fin de l'année suivante, autres sanctions à la fin de la 2e année suivante (sauf exclusion définitive). Le registre des sanctions de l'établissement (10 ans) est tenu à part. |

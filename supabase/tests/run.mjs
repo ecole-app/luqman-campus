@@ -47,6 +47,8 @@ await db.exec(readFileSync(new URL('../migrations/0025_cpe_droits.sql', import.m
 await db.exec(readFileSync(new URL('../migrations/0026_notes_bulletins.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0027_accueil_agenda_services.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0028_cahier_ressources_qcm.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0029_resultats_orientation_stage_rencontres.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0030_annuaires_notifications_accessibilite.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -1489,6 +1491,19 @@ await test('accès libre (étape 12) : visas, rendus, ressources et QCM utilisab
   const v = await un(`select nom_visa from visas_cahier where enseignement_id = '${ensEps}' order by created_at desc limit 1`);
   await db.exec(`delete from visas_cahier; delete from ressources_pedagogiques where titre = 'Libre'; delete from qcm_banque where titre like 'Libre%'`);
   return [a, b, c, d, e, f].every(r => r.ok) && v.nom_visa === 'Direction' || JSON.stringify([a, b, c, d, e, f].map(r => r.ok || r.err)); });
+await test('accès libre (étape 13) : suivi, orientation, stages et rencontres utilisables sans connexion', async () => {
+  const a = await as('anon', `insert into suivi_annuel_eleves(eleve_id, redoublant) values ((select id from eleves where nom = 'Ferhat'), true) returning id`);
+  const b = await as('anon', `select tableau_resultats('${cl5}') t`), c = await as('anon', `select fiche_suivi_eleve((select id from eleves where nom = 'Ferhat')) f`);
+  const d = await as('anon', `insert into entreprises_stage(nom) values ('Libre SARL') returning id`);
+  const e = await as('anon', `insert into rencontres_sessions(titre, jour, debut, fin) values ('Libre', '2030-07-01', '17:00', '18:00') returning id`);
+  await db.exec(`delete from suivi_annuel_eleves; delete from entreprises_stage; delete from rencontres_sessions where titre = 'Libre'`);
+  return [a, b, c, d, e].every(r => r.ok) || JSON.stringify([a, b, c, d, e].map(r => r.ok || r.err)); });
+await test('accès libre (étape 14) : responsables, réglages de notification et annuaire utilisables sans connexion', async () => {
+  const a = await as('anon', `insert into responsables_legaux(nom, prenom) values ('Libre', 'Test') returning id`);
+  const b = await as('anon', `select annuaire_equipe() e`), c = await as('anon', `select responsables_eleve((select id from eleves where nom = 'Ferhat')) r`);
+  const d = await as('anon', `select notifications_autorisees('${U.prof}') n`);
+  await db.exec(`delete from responsables_legaux where nom = 'Libre'`);
+  return [a, b, c, d].every(r => r.ok) || JSON.stringify([a, b, c, d].map(r => r.ok || r.err)); });
 await db.exec(lire('retirer_acces_libre.sql'));
 await test('après le retrait (étape 11) : plus d’agenda, d’absences, de planning ni d’accueil sans connexion ; « est_moi » redevient strict', async () => {
   const a = await as('anon', 'select * from agenda_evenements'), b = await as('anon', 'select * from absences_professeurs');
@@ -2160,6 +2175,248 @@ await test('étape 12 — les nouvelles tables ont la RLS et rien n’est lisibl
     const k = await un(`select relrowsecurity r from pg_class where relname = '${t}'`); if (!k.r) return 'sans RLS ' + t; }
   const a = await as('anon', `insert into qcm_banque(titre) values ('Visiteur')`), b = await as('anon', `select viser_cahier('${ensEps}', 'direction')`), c = await as('anon', `select marquer_rendu('${c12}', '${e12a}', 'rendu')`);
   return !a.ok && !b.ok && !c.ok || JSON.stringify([a.ok, b.ok, c.ok]); });
+
+// ---------- Étape 13 : résultats, orientation, stages, rencontres ----------
+const anneeAct = (await un(`select id from annees_scolaires where active`)).id;
+await test('étape 13 — dossier de l’élève : direction, CPE et professeur principal seulement ; ni assistant d’éducation, ni professeur de passage, ni élève, ni visiteur', async () => {
+  const ins = u => as(u, `insert into suivi_annuel_eleves(eleve_id, redoublant, etablissement_precedent, projet_accompagnement) values ('${e12a}', true, 'Collège Test', 'ppre') returning id, annee_id`);
+  const pp = await ins('prof2');
+  const rows = [];
+  for (const u of ['prof', 'vs2', 'eleve', 'anon', 'prof3']) rows.push(await as(u, `insert into suivi_annuel_eleves(eleve_id) values ('${e12b}')`));
+  const lect = {}; for (const u of ['prof2', 'cpe', 'dir', 'prof', 'vs2', 'eleve', 'anon']) lect[u] = await nbLignes(u, 'select 1 from suivi_annuel_eleves');
+  const dbl = await as('cpe', `insert into suivi_annuel_eleves(eleve_id) values ('${e12a}')`);
+  const mv = await as('prof2', `update suivi_annuel_eleves set eleve_id = '${e12b}' where eleve_id = '${e12a}'`), ma = await as('prof2', `update suivi_annuel_eleves set annee_id = gen_random_uuid() where eleve_id = '${e12a}'`);
+  const mauvais = await as('prof2', `insert into suivi_annuel_eleves(eleve_id, projet_accompagnement) values ('${e12b}', 'autre_chose')`);
+  const up = await as('prof', `update suivi_annuel_eleves set redoublant = false returning id`);
+  return pp.ok && pp.res.rows[0].annee_id === anneeAct && rows.every(r => !r.ok)
+    && lect.prof2 === 1 && lect.cpe === 1 && lect.dir === 1 && lect.prof === 0 && lect.vs2 === 0 && lect.eleve === 0 && lect.anon <= 0
+    && !dbl.ok && !mv.ok && !ma.ok && !mauvais.ok && (!up.ok || up.res.rows.length === 0)
+    || JSON.stringify([pp.err, rows.map(r => r.ok), lect, dbl.ok, mv.ok, ma.ok, mauvais.ok, up.ok]); });
+await test('étape 13 — tableau des résultats : réservé au dossier de la classe, avec rang, redoublement et total du socle', async () => {
+  const a = await as('prof2', `select tableau_resultats('${cl5}') t`), b = await as('cpe', `select tableau_resultats('${cl5}') t`), c = await as('dir', `select tableau_resultats('${cl5}') t`);
+  const refus = []; for (const u of ['prof', 'vs2', 'eleve', 'anon']) refus.push(await as(u, `select tableau_resultats('${cl5}') t`));
+  const t = a.res?.rows?.[0]?.t || [], f = t.find(x => x.eleve_id === e12a), g = t.find(x => x.eleve_id === e12b);
+  const autre = await as('dir', `select tableau_resultats('${cl5}') t`);
+  return a.ok && b.ok && c.ok && refus.every(r => !r.ok) && t.length >= 2 && f && f.redoublant === true && f.etablissement_precedent === 'Collège Test' && f.projet_accompagnement === 'ppre'
+    && g && g.redoublant === false && g.projet_accompagnement === 'aucun' && g.socle_total === null && autre.res.rows[0].t.length === t.length
+    || JSON.stringify([a.err, refus.map(r => r.ok), t.length, f, g]); });
+await test('étape 13 — socle du brevet : 8 composantes, 4 niveaux, total sur 400 ; valeurs hors règle refusées', async () => {
+  const comp = ['langue_francaise', 'langues_etrangeres', 'langages_maths_sciences', 'langages_arts_corps', 'methodes_outils', 'formation_personne_citoyen', 'systemes_naturels_techniques', 'representations_monde'];
+  const niv = [4, 3, 3, 2, 3, 4, 1, 3];
+  const ok = await as('prof2', `insert into socle_brevet(eleve_id, composante, niveau) values ${comp.map((c, i) => `('${e12a}', '${c}', ${niv[i]})`).join(', ')}`);
+  const n5 = await as('prof2', `insert into socle_brevet(eleve_id, composante, niveau) values ('${e12b}', 'langue_francaise', 5)`), inc = await as('prof2', `insert into socle_brevet(eleve_id, composante, niveau) values ('${e12b}', 'inconnue', 2)`);
+  const dup = await as('prof2', `insert into socle_brevet(eleve_id, composante, niveau) values ('${e12a}', 'langue_francaise', 2)`);
+  const rf = await as('prof', `insert into socle_brevet(eleve_id, composante, niveau) values ('${e12b}', 'langue_francaise', 2)`);
+  const t = (await as('dir', `select tableau_resultats('${cl5}') t`)).res.rows[0].t.find(x => x.eleve_id === e12a);
+  return ok.ok && !n5.ok && !inc.ok && !dup.ok && !rf.ok && t.socle_total === 50 + 40 + 40 + 25 + 40 + 50 + 10 + 40 && t.socle_composantes === 8 || JSON.stringify([ok.err, n5.ok, inc.ok, dup.ok, rf.ok, t]); });
+await test('étape 13 — Pix : date non future, score et niveaux contrôlés', async () => {
+  const ok = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage, score, niveau_global, niveaux) values ('${e12a}', 'certification', '2026-05-20', 512, 4, '{"1.1": 4, "2.3": 3, "5.2": 5}'::jsonb) returning id`);
+  const fu = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage) values ('${e12a}', 'sensibilisation', '2099-01-01')`);
+  const sc = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage, score) values ('${e12a}', 'sensibilisation', '2026-01-10', 2000)`);
+  const cle = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage, niveaux) values ('${e12a}', 'sensibilisation', '2026-01-11', '{"9.9": 2}'::jsonb)`);
+  const val = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage, niveaux) values ('${e12a}', 'sensibilisation', '2026-01-12', '{"1.1": "haut"}'::jsonb)`);
+  const ty = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage) values ('${e12a}', 'autre', '2026-01-13')`), rf = await as('vs2', `insert into pix_resultats(eleve_id, type, date_passage) values ('${e12a}', 'sensibilisation', '2026-01-14')`);
+  return ok.ok && !fu.ok && !sc.ok && !cle.ok && !val.ok && !ty.ok && !rf.ok || JSON.stringify([ok.err, fu.ok, sc.ok, cle.ok, val.ok, ty.ok, rf.ok]); });
+await test('étape 13 — orientation : vœux (3 rangs), proposition du conseil, décision réservée à la direction', async () => {
+  const v = []; for (const r of [1, 2, 3]) v.push(await as('prof2', `insert into orientation_voeux(eleve_id, phase, rang, voie) values ('${e12a}', 'provisoire', ${r}, '${['seconde_generale_techno', 'seconde_pro', 'cap'][r - 1]}')`));
+  const r4 = await as('prof2', `insert into orientation_voeux(eleve_id, phase, rang, voie) values ('${e12a}', 'provisoire', 4, 'cap')`), dup = await as('prof2', `insert into orientation_voeux(eleve_id, phase, rang, voie) values ('${e12a}', 'provisoire', 1, 'cap')`);
+  const voie = await as('prof2', `insert into orientation_voeux(eleve_id, phase, rang, voie) values ('${e12a}', 'definitif', 1, 'lycee_magique')`), ph = await as('prof2', `insert into orientation_voeux(eleve_id, phase, rang, voie) values ('${e12a}', 'autre', 1, 'cap')`);
+  const prop = await as('prof2', `insert into orientation_decisions(eleve_id, phase, proposition_conseil, avis_conseil) values ('${e12a}', 'provisoire', 'seconde_generale_techno', 'Avis favorable') returning id`);
+  const dpp = await as('prof2', `insert into orientation_decisions(eleve_id, phase, decision) values ('${e12a}', 'definitif', 'cap')`);
+  const upd = await as('prof2', `update orientation_decisions set decision = 'cap', decision_le = '2026-06-10' where eleve_id = '${e12a}' and phase = 'provisoire'`);
+  const dir = await as('dir', `update orientation_decisions set decision = 'seconde_generale_techno', decision_le = '2026-06-10' where eleve_id = '${e12a}' and phase = 'provisoire' returning decision`);
+  const after = await as('prof2', `update orientation_decisions set decision = null where eleve_id = '${e12a}' and phase = 'provisoire'`), meme = await as('prof2', `update orientation_decisions set avis_conseil = 'Avis réservé' where eleve_id = '${e12a}' and phase = 'provisoire' returning avis_conseil`);
+  const fu = await as('dir', `update orientation_decisions set decision_le = '2099-01-01' where eleve_id = '${e12a}' and phase = 'provisoire'`);
+  const lect = {}; for (const u of ['prof2', 'cpe', 'prof', 'vs2', 'eleve']) lect[u] = await nbLignes(u, 'select 1 from orientation_voeux');
+  const dl = await nbLignes('prof', 'select 1 from orientation_decisions');
+  return v.every(r => r.ok) && !r4.ok && !dup.ok && !voie.ok && !ph.ok && prop.ok && !dpp.ok && !upd.ok && dir.ok && dir.res.rows[0].decision === 'seconde_generale_techno' && !after.ok
+    && meme.ok && meme.res.rows[0].avis_conseil === 'Avis réservé' && !fu.ok && lect.prof2 === 3 && lect.cpe === 3 && lect.prof === 0 && lect.vs2 === 0 && lect.eleve === 0 && dl === 0
+    || JSON.stringify([v.map(r => r.ok), r4.ok, dup.ok, voie.ok, ph.ok, prop.err, dpp.ok, upd.ok, dir.err, after.ok, meme.err, fu.ok, lect, dl]); });
+await test('étape 13 — fiche de suivi sur plusieurs années : tout le dossier, jamais pour un autre professeur', async () => {
+  await db.exec(`insert into brevet_fiches(eleve_id, annee_id, voie) values ('${e12a}', '${anneeAct}', 'dnb_general')`);
+  const f = await as('prof2', `select fiche_suivi_eleve('${e12a}') f`), c = await as('cpe', `select fiche_suivi_eleve('${e12a}') f`);
+  const refus = []; for (const u of ['prof', 'vs2', 'eleve', 'anon']) refus.push(await as(u, `select fiche_suivi_eleve('${e12a}') f`));
+  const an = (f.res?.rows?.[0]?.f?.annees || []).find(x => x.active);
+  return f.ok && c.ok && refus.every(r => !r.ok) && an && an.suivi.redoublant === true && an.socle.total === 295 && an.socle.nb === 8 && an.pix.length === 1 && an.pix[0].niveau_global === 4
+    && an.voeux.length === 3 && an.decisions.length === 1 && an.decisions[0].decision === 'seconde_generale_techno' && an.brevet.voie === 'dnb_general'
+    || JSON.stringify([f.err, refus.map(r => r.ok), an]); });
+await test('étape 13 — stages : vie scolaire et professeur principal ; entreprises contrôlées ; dates cohérentes', async () => {
+  const ent = await as('vs2', `insert into entreprises_stage(nom, ville, contact_tel, contact_mail) values ('Garage Dupont', 'Saint-Étienne', '04 77 00 00 00', 'contact@garage.test') returning id`);
+  const eid = ent.res?.rows?.[0]?.id;
+  const mail = await as('vs2', `insert into entreprises_stage(nom, contact_mail) values ('Mauvais', 'pas-un-mail')`), tel = await as('vs2', `insert into entreprises_stage(nom, contact_tel) values ('Mauvais', 'appelez-moi')`), vide = await as('vs2', `insert into entreprises_stage(nom) values ('  ')`);
+  const rf = []; for (const u of ['prof', 'eleve', 'anon']) rf.push(await as(u, `insert into entreprises_stage(nom) values ('Intrus')`));
+  const s1 = await as('vs2', `insert into stages_eleves(eleve_id, type, entreprise_id, debut, fin, tuteur_nom) values ('${e12a}', 'troisieme', '${eid}', '2026-12-14', '2026-12-18', 'M. Dupont') returning id`);
+  const s2 = await as('prof2', `insert into stages_eleves(eleve_id, type, debut, fin) values ('${e12b}', 'decouverte', '2026-03-02', '2026-03-04') returning id`);
+  const ordre = await as('vs2', `insert into stages_eleves(eleve_id, type, debut, fin) values ('${e12b}', 'troisieme', '2026-12-18', '2026-12-14')`), long = await as('vs2', `insert into stages_eleves(eleve_id, type, debut, fin) values ('${e12b}', 'troisieme', '2026-12-01', '2027-03-01')`);
+  const dup = await as('vs2', `insert into stages_eleves(eleve_id, type, debut, fin) values ('${e12a}', 'troisieme', '2026-12-14', '2026-12-18')`), ty = await as('vs2', `insert into stages_eleves(eleve_id, type, debut, fin) values ('${e12b}', 'ete', '2026-07-01', '2026-07-02')`);
+  const sp = await as('prof', `insert into stages_eleves(eleve_id, type, debut, fin) values ('${e12b}', 'troisieme', '2026-12-14', '2026-12-18')`);
+  const l = {}; for (const u of ['vs2', 'prof2', 'prof', 'eleve']) l[u] = await nbLignes(u, 'select 1 from stages_eleves');
+  const le = {}; for (const u of ['vs2', 'prof2', 'prof', 'eleve']) le[u] = await nbLignes(u, 'select 1 from entreprises_stage');
+  return ent.ok && !mail.ok && !tel.ok && !vide.ok && rf.every(r => !r.ok) && s1.ok && s2.ok && !ordre.ok && !long.ok && !dup.ok && !ty.ok && !sp.ok
+    && l.vs2 === 2 && l.prof2 === 2 && l.prof === 0 && l.eleve === 0 && le.vs2 === 1 && le.prof2 === 1 && le.prof === 0 && le.eleve === 0
+    || JSON.stringify([ent.err, mail.ok, tel.ok, vide.ok, rf.map(r => r.ok), s1.err, s2.err, ordre.ok, long.ok, dup.ok, ty.ok, sp.ok, l, le]); });
+const S13 = {};
+await test('étape 13 — rencontres parents-professeurs : la vie scolaire crée la rencontre, créneaux contrôlés, pas de double réservation', async () => {
+  const se = await as('vs2', `insert into rencontres_sessions(titre, jour, debut, fin, duree_min) values ('Rencontre de 5e', '2030-06-10', '17:00', '18:00', 10) returning id`);
+  S13.id = se.res?.rows?.[0]?.id;
+  const pf = await as('prof', `insert into rencontres_sessions(titre, jour, debut, fin) values ('Intrus', '2030-06-10', '17:00', '18:00')`), inv = await as('vs2', `insert into rencontres_sessions(titre, jour, debut, fin) values ('Inversée', '2030-06-10', '18:00', '17:00')`);
+  const pl = (u, prof, el, h, st = 'confirme') => as(u, `select planifier_rdv('${S13.id}', '${prof}', '${el}', '${h}', '${st}') r`);
+  const a = await pl('vs2', U.prof, e12a, '17:00'); S13.rdv = a.res?.rows?.[0]?.r;
+  const hors = await pl('vs2', U.prof, e12a, '18:00'), decal = await pl('vs2', U.prof, e12a, '17:05'), tot = await pl('vs2', U.prof, e12a, '16:50');
+  const pris = await pl('vs2', U.prof, e12b, '17:00'), meme = await pl('vs2', U.prof2, e12a, '17:00'), autre = await pl('vs2', U.prof2, e12a, '17:10', 'souhaite');
+  const pas = await pl('vs2', U.prof3, e12a, '17:20');
+  const se2 = await as('vs2', `insert into rencontres_sessions(titre, jour, debut, fin, classe_id) values ('Rencontre de 6e', '2030-06-11', '17:00', '18:00', (select id from classes where nom = '6e A')) returning id`);
+  const cl6 = await as('vs2', `select planifier_rdv('${se2.res?.rows?.[0]?.id}', '${U.prof2}', '${e12a}', '17:00') r`);
+  const propre = await pl('prof', U.prof, e12b, '17:10'), pour = await pl('prof', U.prof2, e12b, '17:20'), el = await pl('eleve', U.prof, e12b, '17:30'), an = await pl('anon', U.prof, e12b, '17:30');
+  const st = await pl('vs2', U.prof, e12b, '17:30', 'inconnu');
+  const vs = await nbLignes('vs2', 'select 1 from rencontres_rdv'), p = await nbLignes('prof', 'select 1 from rencontres_rdv'), p2 = await nbLignes('prof2', 'select 1 from rencontres_rdv'), ee = await nbLignes('eleve', 'select 1 from rencontres_rdv');
+  const dir = await as('prof', `insert into rencontres_rdv(session_id, professeur_id, eleve_id, creneau) values ('${S13.id}', '${U.prof}', '${e12b}', '17:40')`);
+  return se.ok && !pf.ok && !inv.ok && a.ok && !hors.ok && !decal.ok && !tot.ok && !pris.ok && !meme.ok && autre.ok && !pas.ok && se2.ok && !cl6.ok && propre.ok && !pour.ok && !el.ok && !an.ok && !st.ok
+    && vs === 3 && p === 2 && p2 === 1 && ee === 0 && !dir.ok
+    || JSON.stringify([se.err, pf.ok, inv.ok, a.err, hors.ok, decal.ok, tot.ok, pris.ok, meme.ok, autre.err, pas.ok, cl6.ok, propre.err, pour.ok, el.ok, an.ok, st.ok, vs, p, p2, ee, dir.ok]); });
+await test('étape 13 — rencontres : créneaux libres / pris, noms visibles seulement de la vie scolaire et du professeur concerné ; modification et retrait', async () => {
+  const cr = u => as(u, `select creneaux_rencontre('${S13.id}', '${U.prof}') c`);
+  const vs = await cr('vs2'), pr = await cr('prof'), p2 = await cr('prof2'), el = await cr('eleve'), an = await cr('anon');
+  const lib = x => x.res.rows[0].c, h = (x, t) => lib(x).find(k => k.creneau === t);
+  const ch = await as('prof2', `select changer_rdv('${S13.rdv}', 'annule')`), ch2 = await as('prof', `select changer_rdv('${S13.rdv}', 'inconnu')`), okc = await as('prof', `select changer_rdv('${S13.rdv}', 'confirme', 'À rappeler')`);
+  const rt2 = await as('prof2', `select retirer_rdv('${S13.rdv}')`), rtv = await as('vs2', `select retirer_rdv('${S13.rdv}')`);
+  const ap = await as('vs2', `select creneaux_rencontre('${S13.id}', '${U.prof}') c`), n = await un(`select count(*)::int n from rencontres_rdv where id = '${S13.rdv}'`);
+  const libre = (await as('vs2', `select planifier_rdv('${S13.id}', '${U.prof}', '${e12b}', '17:00') r`));
+  return vs.ok && lib(vs).length === 6 && h(vs, '17:00').pris && h(vs, '17:00').eleve && h(vs, '17:50').pris === false
+    && pr.ok && h(pr, '17:00').eleve && p2.ok && h(p2, '17:00').pris === true && h(p2, '17:00').eleve === null && h(p2, '17:00').rdv_id === null && !el.ok && !an.ok
+    && !ch.ok && !ch2.ok && okc.ok && !rt2.ok && rtv.ok && n.n === 0 && h(ap, '17:00').pris === false && libre.ok
+    || JSON.stringify([vs.err, lib(vs)?.length, pr.err, p2.err, el.ok, an.ok, ch.ok, ch2.ok, okc.err, rt2.ok, rtv.err, n]); });
+await test('étape 13 — conservation : les nouvelles tables sont dans les règles de purge', async () => {
+  const r = await db.query(`select tbl, count(*)::int n from purge_regles() where tbl in ('suivi_annuel_eleves','socle_brevet','brevet_fiches','pix_resultats','orientation_voeux','orientation_decisions','stages_eleves','rencontres_sessions','rencontres_rdv') group by tbl`);
+  const pv = await db.query(`select count(*)::int n from purge_regles() where categorie = 'eleves_partis' and tbl in ('suivi_annuel_eleves','socle_brevet','brevet_fiches','pix_resultats','orientation_voeux','orientation_decisions','stages_eleves','rencontres_rdv')`);
+  const anc = await db.query(`select count(*)::int n from purge_regles() where tbl in ('rendus_devoirs','engagements_eleves','anciens_bulletins')`);
+  return r.rows.length === 9 && pv.rows[0].n === 8 && anc.rows[0].n === 5 || JSON.stringify([r.rows, pv.rows, anc.rows]); });
+await test('étape 13 — fonctions et tables : RLS partout, rien d’ouvert aux visiteurs, déclencheurs fermés (après retrait de l’accès libre)', async () => {
+  for (const t of ['suivi_annuel_eleves', 'socle_brevet', 'brevet_fiches', 'pix_resultats', 'orientation_voeux', 'orientation_decisions', 'entreprises_stage', 'stages_eleves', 'rencontres_sessions', 'rencontres_rdv']) {
+    const r = await as('anon', `select * from ${t}`); if (r.ok && r.res.rows.length) return 'fuite ' + t;
+    const k = await un(`select relrowsecurity r from pg_class where relname = '${t}'`); if (!k.r) return 'sans RLS ' + t; }
+  const a = await as('anon', `insert into entreprises_stage(nom) values ('Visiteur')`), b = await as('anon', `select tableau_resultats('${cl5}')`), c = await as('anon', `select planifier_rdv('${S13.id}', '${U.prof}', '${e12a}', '17:50')`);
+  const f = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('dossier_regles','pix_regles','orientation_regles','purge_regles')
+    and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`);
+  const g = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('peut_dossier_classe','peut_dossier_eleve','est_vs_ou_pp','planifier_rdv','changer_rdv','retirer_rdv','creneaux_rencontre','tableau_resultats','fiche_suivi_eleve') and has_function_privilege('anon', p.oid, 'execute')`);
+  return !a.ok && !b.ok && !c.ok && f.rows.length === 0 && g.rows.length === 0 || JSON.stringify([a.ok, b.ok, c.ok, f.rows, g.rows]); });
+
+await test('étape 13 — rencontres : la base elle-même refuse deux rendez-vous au même créneau (professeur ou famille)', async () => {
+  const ins = (prof, el) => db.exec(`insert into rencontres_rdv(session_id, professeur_id, eleve_id, creneau) values ('${S13.id}', '${prof}', '${el}', '17:40')`).then(() => true, () => false);
+  const a = await ins(U.prof, e12a), b = await ins(U.prof, e12b), c = await ins(U.prof2, e12a);
+  await db.exec(`delete from rencontres_rdv where creneau = '17:40'`);
+  return a && !b && !c || JSON.stringify([a, b, c]); });
+await test('étape 13 (relecture) — décision d’orientation : ni déplacée de phase ni supprimée par un non-direction ; Pix : clés réelles seulement', async () => {
+  const ph = await as('prof2', `update orientation_decisions set phase = 'definitif' where eleve_id = '${e12a}' and phase = 'provisoire'`);
+  const del = await as('prof2', `delete from orientation_decisions where eleve_id = '${e12a}' and phase = 'provisoire'`), delC = await as('cpe', `delete from orientation_decisions where eleve_id = '${e12a}' and phase = 'provisoire'`);
+  const reste = await un(`select count(*)::int n, min(decision) d from orientation_decisions where eleve_id = '${e12a}' and phase = 'provisoire'`);
+  const phD = await as('dir', `update orientation_decisions set phase = 'definitif' where eleve_id = '${e12a}' and phase = 'provisoire'`);
+  const k1 = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage, niveaux) values ('${e12a}', 'sensibilisation', '2026-02-02', '{"1.9": 2}'::jsonb)`), k2 = await as('prof2', `insert into pix_resultats(eleve_id, type, date_passage, niveaux) values ('${e12a}', 'sensibilisation', '2026-02-03', '{"5.3": 2}'::jsonb)`);
+  const sans = await as('prof2', `insert into orientation_decisions(eleve_id, phase, avis_conseil) values ('${e12b}', 'definitif', 'x') returning id`);
+  const delSans = await as('prof2', `delete from orientation_decisions where eleve_id = '${e12b}' returning id`);
+  return !ph.ok && (!del.ok || del.res.rows.length === 0) && (!delC.ok || delC.res.rows.length === 0) && reste.n === 1 && reste.d === 'seconde_generale_techno' && !phD.ok && !k1.ok && !k2.ok
+    && sans.ok && delSans.ok && delSans.res.rows.length === 1 || JSON.stringify([ph.ok, del.err, delC.err, reste, phD.ok, k1.ok, k2.ok, sans.err, delSans.err]); });
+await test('étape 13 (relecture) — rencontres : créneau avec secondes refusé, confirmer garde la note', async () => {
+  const pl = (h, el = e12a, st = 'souhaite', note = 'Famille dispo mardi') => as('vs2', `select planifier_rdv('${S13.id}', '${U.prof}', '${el}', '${h}', '${st}', '${note}') r`);
+  const sec = await pl('17:20:20'), a = await pl('17:20'), b = await pl('17:20', e12b);
+  const id = a.res?.rows?.[0]?.r;
+  const conf = await as('vs2', `select changer_rdv('${id}', 'confirme')`), n1 = await un(`select statut, note from rencontres_rdv where id = '${id}'`);
+  const eff = await as('vs2', `select changer_rdv('${id}', 'confirme', '')`), n2 = await un(`select note from rencontres_rdv where id = '${id}'`);
+  await db.exec(`delete from rencontres_rdv where id = '${id}'`);
+  return !sec.ok && a.ok && !b.ok && conf.ok && n1.statut === 'confirme' && n1.note === 'Famille dispo mardi' && eff.ok && n2.note === null
+    || JSON.stringify([sec.ok, a.err, b.ok, conf.err, n1, eff.err, n2]); });
+// ---------- Étape 14 : annuaire, responsables légaux, notifications, accessibilité ----------
+const S14 = {};
+await test('étape 14 — responsables légaux : écriture par la vie scolaire, lecture par le professeur principal pour sa classe, jamais par les autres', async () => {
+  const r1 = await as('vs2', `insert into responsables_legaux(nom, prenom, telephone, email, adresse) values ('Ferhat', 'Karim', '06 12 34 56 78', 'karim@exemple.test', '1 rue Test') returning id`);
+  const r2 = await as('vs2', `insert into responsables_legaux(nom, prenom) values ('Ferhat', 'Amel') returning id`);
+  S14.r1 = r1.res?.rows?.[0]?.id; S14.r2 = r2.res?.rows?.[0]?.id;
+  const nonLie = []; for (const u of ['prof2', 'prof', 'eleve', 'anon']) nonLie.push(await nbLignes(u, 'select 1 from responsables_legaux'));
+  const l1 = await as('vs2', `select lier_responsable('${e12a}', '${S14.r1}', 'pere', true, true, true) l`), l2 = await as('vs2', `select lier_responsable('${e12a}', '${S14.r2}', 'mere', true) l`);
+  const pr = await db.query(`select responsable_id from eleve_responsables where eleve_id = '${e12a}' and principal`);
+  const lect = {}; for (const u of ['vs2', 'cpe', 'dir', 'prof2', 'prof', 'eleve', 'anon']) lect[u] = await nbLignes(u, 'select 1 from responsables_legaux');
+  const liens = {}; for (const u of ['vs2', 'prof2', 'prof', 'eleve']) liens[u] = await nbLignes(u, 'select 1 from eleve_responsables');
+  const fiche = await as('prof2', `select responsables_eleve('${e12a}') r`), ficheVs = await as('vs2', `select responsables_eleve('${e12a}') r`);
+  const refus = []; for (const u of ['prof', 'eleve', 'anon']) refus.push(await as(u, `select responsables_eleve('${e12a}') r`));
+  const ecr = []; for (const u of ['prof2', 'prof', 'eleve', 'anon']) ecr.push(await as(u, `insert into responsables_legaux(nom, prenom) values ('Intrus', 'X')`));
+  const lie = await as('prof2', `select lier_responsable('${e12b}', '${S14.r1}', 'pere')`), maj = await as('prof2', `update responsables_legaux set telephone = '0600000000' where id = '${S14.r1}' returning id`);
+  const sup = await as('prof2', `delete from responsables_legaux where id = '${S14.r1}' returning id`);
+  const mail = await as('vs2', `insert into responsables_legaux(nom, prenom, email) values ('Mauvais', 'M', 'pas-un-mail')`), tel = await as('vs2', `insert into responsables_legaux(nom, prenom, telephone) values ('Mauvais', 'T', 'appelez')`), vide = await as('vs2', `insert into responsables_legaux(nom, prenom) values ('  ', 'V')`);
+  const lien = await as('vs2', `select lier_responsable('${e12b}', '${S14.r1}', 'cousin')`), inc = await as('vs2', `select lier_responsable('${e12b}', gen_random_uuid(), 'pere')`);
+  const fr = fiche.res?.rows?.[0]?.r || [], av = (await as('cpe', `select count(*)::int n from journal_audit where table_nom = 'responsables_legaux'`)).res?.rows?.[0]?.n;
+  const aud = await un(`select count(*)::int n from journal_audit where table_nom = 'responsables_legaux'`);
+  return r1.ok && r2.ok && nonLie.every(n => n <= 0) && l1.ok && l2.ok && pr.rows.length === 1 && pr.rows[0].responsable_id === S14.r2
+    && lect.vs2 === 2 && lect.cpe === 2 && lect.dir === 2 && lect.prof2 === 2 && lect.prof === 0 && lect.eleve === 0 && lect.anon <= 0
+    && liens.vs2 === 2 && liens.prof2 === 2 && liens.prof === 0 && liens.eleve === 0
+    && fiche.ok && fr.length === 2 && fr[0].principal === true && fr[0].prenom === 'Amel' && ficheVs.ok && refus.every(r => !r.ok) && ecr.every(r => !r.ok)
+    && !lie.ok && (!maj.ok || maj.res.rows.length === 0) && (!sup.ok || sup.res.rows.length === 0) && !mail.ok && !tel.ok && !vide.ok && !lien.ok && !inc.ok && aud.n === 0
+    || JSON.stringify([r1.err, nonLie, l1.err, l2.err, pr.rows, lect, liens, fr.length, refus.map(r => r.ok), ecr.map(r => r.ok), lie.ok, maj.ok, sup.ok, mail.ok, tel.ok, vide.ok, lien.ok, inc.ok, aud]); });
+await test('étape 14 — responsables : un responsable relié à un élève d’une autre classe n’est pas lisible du professeur principal', async () => {
+  const lia = await as('vs2', `select lier_responsable('${eAutre}', '${S14.r2}', 'mere') l`);
+  await db.exec(`update classes set prof_principal_id = '${U.prof3}' where id = (select classe_id from eleves where id = '${eAutre}')`);
+  const p3 = await nbLignes('prof3', 'select 1 from responsables_legaux'), p3l = await nbLignes('prof3', 'select 1 from eleve_responsables'), p3f = await as('prof3', `select responsables_eleve('${e12a}') r`);
+  const p3a = await as('prof3', `select responsables_eleve('${eAutre}') r`);
+  await db.exec(`update classes set prof_principal_id = '${U.prof2}' where id = (select classe_id from eleves where id = '${eAutre}')`);
+  return lia.ok && p3 === 1 && p3l === 1 && !p3f.ok && p3a.ok && p3a.res.rows[0].r.length === 1 || JSON.stringify([lia.err, p3, p3l, p3f.ok, p3a.err]); });
+await test('étape 14 — notifications : chacun règle les siennes, droit à la déconnexion (plage de nuit, jours de repos, interrupteur)', async () => {
+  const ok = await as('prof', `insert into reglages_notifications(plage_debut, plage_fin, jours_repos) values ('19:00', '07:00', '{6,7}') returning user_id`);
+  const aut = await as('prof2', `insert into reglages_notifications(plage_debut) values ('20:00') returning user_id`);
+  const lire = {}; for (const u of ['prof', 'prof2', 'dir', 'cpe', 'vs2', 'eleve', 'anon']) lire[u] = await nbLignes(u, 'select 1 from reglages_notifications');
+  const usurp = await as('prof2', `insert into reglages_notifications(user_id) values ('${U.prof3}')`), maj = await as('prof2', `update reglages_notifications set actives = false where user_id = '${U.prof}' returning user_id`);
+  const t = async (u, instant) => (await as(u, `select notifications_autorisees('${U[u]}', timestamptz '${instant}') n`)).res?.rows?.[0]?.n;
+  const mer12 = await t('prof', '2030-06-12 12:00 Europe/Paris'), mer20 = await t('prof', '2030-06-12 20:00 Europe/Paris'), mer06 = await t('prof', '2030-06-12 06:30 Europe/Paris'), mer07 = await t('prof', '2030-06-12 07:00 Europe/Paris'), mer19 = await t('prof', '2030-06-12 19:00 Europe/Paris');
+  const sam = await t('prof', '2030-06-15 12:00 Europe/Paris'), dim = await t('prof', '2030-06-16 12:00 Europe/Paris');
+  const defaut = await t('prof3', '2030-06-12 12:00 Europe/Paris'), defautNuit = await t('prof3', '2030-06-12 22:00 Europe/Paris'), defautSam = await t('prof3', '2030-06-15 12:00 Europe/Paris');
+  await as('prof', `update reglages_notifications set actives = false`); const coupe = await t('prof', '2030-06-12 12:00 Europe/Paris');
+  await as('prof', `update reglages_notifications set actives = true, plage_debut = '08:00', plage_fin = '12:00', jours_repos = '{}'`);
+  const jour = await t('prof', '2030-06-12 10:00 Europe/Paris'), apres = await t('prof', '2030-06-12 13:00 Europe/Paris'), samLibre = await t('prof', '2030-06-15 13:00 Europe/Paris');
+  const autrui = await as('prof2', `select notifications_autorisees('${U.prof}') n`), an = await as('anon', `select notifications_autorisees('${U.prof}') n`);
+  const j8 = await as('prof', `update reglages_notifications set jours_repos = '{8}'`), j0 = await as('prof', `update reglages_notifications set jours_repos = '{0}'`);
+  await db.exec(`delete from reglages_notifications`);
+  return ok.ok && aut.ok && lire.prof === 1 && lire.prof2 === 1 && lire.dir === 0 && lire.cpe === 0 && lire.vs2 === 0 && lire.eleve === 0 && lire.anon <= 0 && !usurp.ok && (!maj.ok || maj.res.rows.length === 0)
+    && mer12 === true && mer20 === false && mer06 === false && mer07 === true && mer19 === false && sam === false && dim === false
+    && defaut === true && defautNuit === false && defautSam === false && coupe === false && jour === false && apres === true && samLibre === true && !autrui.ok && !an.ok && !j8.ok && !j0.ok
+    || JSON.stringify([ok.err, lire, usurp.ok, maj.ok, mer12, mer20, mer06, mer07, mer19, sam, dim, defaut, defautNuit, defautSam, coupe, jour, apres, samLibre, autrui.ok, an.ok, j8.ok, j0.ok]); });
+await test('étape 14 — accessibilité : taille, contraste, police adaptée, langue ; valeurs hors règle refusées ; strictement personnel', async () => {
+  const up = a => `insert into reglages_utilisateur(accessibilite) values ('${a}'::jsonb) on conflict (user_id) do update set accessibilite = excluded.accessibilite returning user_id`;
+  const ok = await as('prof', up('{"taille": 125, "contraste": true, "police_dys": true, "mouvement_reduit": false, "langue": "fr"}'));
+  const bad = []; for (const a of ['{"taille": 300}', '{"taille": 99}', '{"taille": "grand"}', '{"contraste": "oui"}', '{"langue": "xx"}', '{"couleur": "rouge"}', '[1]']) bad.push(await as('prof2', up(a)));
+  const lect = {}; for (const u of ['prof', 'prof2', 'dir', 'eleve']) lect[u] = await nbLignes(u, 'select 1 from reglages_utilisateur where accessibilite is not null');
+  const maj = await as('prof', `update reglages_utilisateur set accessibilite = '{"taille": 150}'::jsonb returning accessibilite`), vide = await as('prof', `update reglages_utilisateur set accessibilite = null`);
+  await db.exec(`update reglages_utilisateur set accessibilite = null`);
+  return ok.ok && bad.every(r => !r.ok) && lect.prof === 1 && lect.prof2 === 0 && lect.dir === 0 && lect.eleve === 0 && maj.ok && maj.res.rows[0].accessibilite.taille === 150 && vide.ok
+    || JSON.stringify([ok.err, bad.map(r => r.ok), lect, maj.err, vide.err]); });
+await test('étape 14 — annuaire de l’équipe : personnel seulement, matières, classes et professeur principal ; ni élèves ni gestionnaire', async () => {
+  const a = await as('vs2', `select annuaire_equipe() e`), b = await as('prof', `select annuaire_equipe() e`);
+  const refus = []; for (const u of ['eleve', 'anon']) refus.push(await as(u, `select annuaire_equipe() e`));
+  const e = a.res?.rows?.[0]?.e || [], p2 = e.find(x => x.id === U.prof2), p1 = e.find(x => x.id === U.prof);
+  return a.ok && b.ok && refus.every(r => !r.ok) && p2 && p2.roles.includes('professeur') && p2.matieres.includes('Mathématiques') && p2.classes.includes('5e A') && p2.pp_classes.includes('5e A')
+    && p1 && p1.matieres.length >= 1 && !e.some(x => x.id === U.eleve || x.id === U.eleve2 || x.id === U.gest) && e.every(x => !x.roles.includes('eleve') && !x.roles.includes('gestionnaire') && !x.roles.includes('parent')) && e.some(x => x.id === U.dir)
+    || JSON.stringify([a.err, b.err, refus.map(r => r.ok), p2, p1, e.map(x => x.nom)]); });
+await test('étape 14 — conservation : liens et responsables dans la purge, le responsable lié à un élève encore présent reste', async () => {
+  const r = await db.query(`select tbl, count(*)::int n from purge_regles() where tbl in ('eleve_responsables','responsables_legaux') group by tbl`);
+  const o = await db.query(`select cond from purge_regles() where tbl = 'responsables_legaux'`);
+  return r.rows.length === 2 && /created_at < \$1/.test(o.rows[0].cond) && /not exists/.test(o.rows[0].cond) || JSON.stringify([r.rows, o.rows]); });
+await test('étape 14 (relecture) — purge : le bilan à blanc compte déjà les responsables dont tous les élèves sont partis, et garde ceux d’un élève présent', async () => {
+  await db.exec(`alter table responsables_legaux disable trigger horodater_responsables_legaux`);
+  await db.exec(`insert into responsables_legaux(id, nom, prenom, created_at) values ('00000000-0000-0000-0000-00000000c001', 'Orphelin', 'Futur', '2020-01-01'), ('00000000-0000-0000-0000-00000000c002', 'Fratrie', 'Reste', '2020-01-01');
+    alter table responsables_legaux enable trigger horodater_responsables_legaux;
+    insert into eleves(id, nom, prenom, date_naissance, classe_id, deleted_at) values ('00000000-0000-0000-0000-00000000c0e1', 'Parti', 'Deux', '2012-01-01', '${cl5}', '2024-06-30');
+    insert into eleve_responsables(eleve_id, responsable_id, lien) values ('00000000-0000-0000-0000-00000000c0e1', '00000000-0000-0000-0000-00000000c001', 'mere'), ('00000000-0000-0000-0000-00000000c0e1', '00000000-0000-0000-0000-00000000c002', 'pere'), ('${e12a}', '00000000-0000-0000-0000-00000000c002', 'pere')`);
+  const cond = (await db.query(`select cond from purge_regles() where tbl = 'responsables_legaux'`)).rows[0].cond.replaceAll('$1', `now() - interval '12 months'`);
+  const r = await db.query(`select t.nom from responsables_legaux t where ${cond}`);
+  await db.exec(`delete from eleve_responsables where responsable_id in ('00000000-0000-0000-0000-00000000c001', '00000000-0000-0000-0000-00000000c002') and eleve_id = '00000000-0000-0000-0000-00000000c0e1';
+    delete from eleve_responsables where responsable_id = '00000000-0000-0000-0000-00000000c002'; delete from responsables_legaux where id in ('00000000-0000-0000-0000-00000000c001', '00000000-0000-0000-0000-00000000c002'); delete from eleves where id = '00000000-0000-0000-0000-00000000c0e1'`);
+  return r.rows.length === 1 && r.rows[0].nom === 'Orphelin' || JSON.stringify(r.rows); });
+await test('étape 14 — tables et fonctions : RLS partout, rien d’ouvert aux visiteurs, déclencheurs fermés (après retrait de l’accès libre)', async () => {
+  for (const t of ['responsables_legaux', 'eleve_responsables', 'reglages_notifications']) {
+    const r = await as('anon', `select * from ${t}`); if (r.ok && r.res.rows.length) return 'fuite ' + t;
+    const k = await un(`select relrowsecurity r from pg_class where relname = '${t}'`); if (!k.r) return 'sans RLS ' + t; }
+  const a = await as('anon', `insert into responsables_legaux(nom, prenom) values ('Visiteur', 'X')`), b = await as('anon', `select annuaire_equipe()`), c = await as('anon', `select responsables_eleve('${e12a}')`);
+  const d = await as('anon', `select notifications_autorisees('${U.prof}')`), e = await as('anon', `select lier_responsable('${e12a}', '${S14.r1}', 'pere')`);
+  const f = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('accessibilite_regles','purge_regles') and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`);
+  const g = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('responsable_visible','lier_responsable','responsables_eleve','notifications_autorisees','annuaire_equipe') and has_function_privilege('anon', p.oid, 'execute')`);
+  return !a.ok && !b.ok && !c.ok && !d.ok && !e.ok && f.rows.length === 0 && g.rows.length === 0 || JSON.stringify([a.ok, b.ok, c.ok, d.ok, e.ok, f.rows, g.rows]); });
 
 console.log(`\n${n - fails}/${n} tests réussis`);
 process.exit(fails ? 1 : 0);

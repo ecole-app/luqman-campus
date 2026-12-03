@@ -81,6 +81,7 @@
     lt(c, v) { this.f.push(r => get(r, c) < v); return this; }
     lte(c, v) { this.f.push(r => get(r, c) <= v); return this; }
     in(c, v) { this.f.push(r => v.includes(get(r, c))); return this; }
+    match(o) { Object.entries(o).forEach(([c, v]) => this.f.push(r => get(r, c) === v)); return this; }
     like(c, pat) { const re = new RegExp('^' + pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$'); this.f.push(r => re.test(String(get(r, c) ?? ''))); return this; }
     is(c, v) { this.f.push(r => (get(r, c) ?? null) === v); return this; }
     or() { return this; }
@@ -515,6 +516,62 @@
       DB.qcm_questions.filter(k => k.qcm_id === p_id).forEach(k => DB.qcm_questions.push({ ...k, id: uid(), qcm_id: id })); return id; },
   });
 
+  // Étape 13 : résultats, orientation, stages, rencontres
+  Object.assign(DB, { suivi_annuel_eleves: [], socle_brevet: [], brevet_fiches: [], pix_resultats: [], orientation_voeux: [], orientation_decisions: [], entreprises_stage: [], stages_eleves: [], rencontres_sessions: [], rencontres_rdv: [] });
+  const anneeId = () => (DB.annees_scolaires.find(a => a.active) || {}).id;
+  const unique = (t, o, cols) => { if (DB[t].some(x => cols.every(c => x[c] === o[c]))) throw new Error('duplicate key value violates unique constraint'); };
+  const dossierHook = (t, cols) => o => { o.annee_id = o.annee_id || anneeId(); unique(t, o, cols); return o; };
+  HOOKS.suivi_annuel_eleves = dossierHook('suivi_annuel_eleves', ['eleve_id', 'annee_id']);
+  HOOKS.brevet_fiches = dossierHook('brevet_fiches', ['eleve_id', 'annee_id']);
+  HOOKS.socle_brevet = dossierHook('socle_brevet', ['eleve_id', 'annee_id', 'composante']);
+  HOOKS.orientation_voeux = dossierHook('orientation_voeux', ['eleve_id', 'annee_id', 'phase', 'rang']);
+  HOOKS.orientation_decisions = dossierHook('orientation_decisions', ['eleve_id', 'annee_id', 'phase']);
+  HOOKS.stages_eleves = o => { o.annee_id = o.annee_id || anneeId(); unique('stages_eleves', o, ['eleve_id', 'annee_id', 'type']); if (o.fin < o.debut) throw new Error('violates check constraint'); return o; };
+  HOOKS.pix_resultats = o => { o.annee_id = o.annee_id || anneeId(); unique('pix_resultats', o, ['eleve_id', 'type', 'date_passage']); if (o.date_passage > new Date().toLocaleDateString('sv')) throw new Error('violates check constraint'); return o; };
+  HOOKS.entreprises_stage = o => { if (o.contact_tel && !/^[0-9 +().-]{6,30}$/.test(o.contact_tel)) throw new Error('violates check constraint "contact_tel"'); if (o.contact_mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.contact_mail)) throw new Error('violates check constraint "contact_mail"'); return o; };
+  HOOKS.rencontres_sessions = o => { o.duree_min = o.duree_min || 10; return o; };
+  const dossier = eleve => { const a = anneeId(), f = (t, c) => DB[t].filter(x => x.eleve_id === eleve && x.annee_id === a && (!c || c(x)));
+    const suivi = f('suivi_annuel_eleves')[0], socle = f('socle_brevet'), brevet = f('brevet_fiches')[0];
+    return [{ annee_id: a, libelle: '2026-2027', active: true, suivi: suivi ? { redoublant: suivi.redoublant, etablissement_precedent: suivi.etablissement_precedent || null, projet_accompagnement: suivi.projet_accompagnement, observations: suivi.observations || null } : null,
+      brevet: brevet ? { voie: brevet.voie, observations: brevet.observations || null } : null,
+      socle: socle.length ? { composantes: Object.fromEntries(socle.map(x => [x.composante, x.niveau])), total: socle.reduce((t, x) => t + ({ 1: 10, 2: 25, 3: 40, 4: 50 }[x.niveau]), 0), nb: socle.length } : null,
+      pix: f('pix_resultats').sort((x, y) => x.date_passage.localeCompare(y.date_passage)).map(p => ({ id: p.id, type: p.type, date: p.date_passage, score: p.score ?? null, niveau_global: p.niveau_global ?? null, niveaux: p.niveaux || null })),
+      voeux: f('orientation_voeux').map(v => ({ id: v.id, phase: v.phase, rang: v.rang, voie: v.voie, precision: v.precision || null })),
+      decisions: f('orientation_decisions').map(d => ({ id: d.id, phase: d.phase, proposition_conseil: d.proposition_conseil || null, avis_conseil: d.avis_conseil || null, decision: d.decision || null, decision_le: d.decision_le || null })) }]; };
+  const creneauxDe = (se, prof) => { const m = h => { const [a, b] = h.split(':'); return +a * 60 + +b; }, d = m(se.debut), f = m(se.fin), out = [];
+    for (let t = d; t + se.duree_min <= f; t += se.duree_min) { const h = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); const r = DB.rencontres_rdv.find(x => x.session_id === se.id && x.professeur_id === prof && x.creneau.slice(0, 5) === h && x.statut !== 'annule'); const e = r && DB.eleves.find(x => x.id === r.eleve_id);
+      out.push({ creneau: h, rdv_id: r ? r.id : null, pris: !!r, statut: r ? r.statut : null, eleve: e ? e.nom + ' ' + e.prenom : null, note: r ? r.note || null : null }); } return out; };
+  Object.assign(RPC, {
+    tableau_resultats({ p_classe }) { const a = anneeId(); return DB.eleves.filter(e => e.classe_id === p_classe).map((e, i) => { const s = DB.suivi_annuel_eleves.find(x => x.eleve_id === e.id && x.annee_id === a), so = DB.socle_brevet.filter(x => x.eleve_id === e.id && x.annee_id === a);
+      return { eleve_id: e.id, nom: e.nom, prenom: e.prenom, moyenne: 15 - i * 0.5, rang: i + 1, nb_matieres: 2, redoublant: !!(s && s.redoublant), etablissement_precedent: s ? s.etablissement_precedent || null : null, projet_accompagnement: s ? s.projet_accompagnement : 'aucun',
+        socle_composantes: so.length, socle_total: so.length ? so.reduce((t, x) => t + ({ 1: 10, 2: 25, 3: 40, 4: 50 }[x.niveau]), 0) : null }; }); },
+    fiche_suivi_eleve({ p_eleve }) { const e = DB.eleves.find(x => x.id === p_eleve), c = DB.classes.find(x => x.id === e.classe_id); return { eleve: { id: e.id, nom: e.nom, prenom: e.prenom, classe: c.nom, niveau: c.niveau }, annees: dossier(p_eleve) }; },
+    planifier_rdv({ p_session, p_prof, p_eleve, p_creneau, p_statut }) { const se = DB.rencontres_sessions.find(x => x.id === p_session);
+      if (!creneauxDe(se, p_prof).some(c => c.creneau === String(p_creneau).slice(0, 5))) throw new Error('Ce créneau n\'est pas dans la plage de la rencontre.');
+      if (DB.rencontres_rdv.some(x => x.session_id === p_session && x.professeur_id === p_prof && x.creneau.slice(0, 5) === String(p_creneau).slice(0, 5) && x.statut !== 'annule')) throw new Error('Ce créneau est déjà pris pour ce professeur.');
+      if (DB.rencontres_rdv.some(x => x.session_id === p_session && x.eleve_id === p_eleve && x.creneau.slice(0, 5) === String(p_creneau).slice(0, 5) && x.statut !== 'annule')) throw new Error('Cette famille a déjà un rendez-vous à cette heure.');
+      const id = uid(); DB.rencontres_rdv.push({ id, session_id: p_session, professeur_id: p_prof, eleve_id: p_eleve, creneau: p_creneau, statut: p_statut || 'confirme', note: null }); return id; },
+    changer_rdv({ p_id, p_statut, p_note }) { Object.assign(DB.rencontres_rdv.find(x => x.id === p_id), { statut: p_statut, note: p_note || null }); return null; },
+    retirer_rdv({ p_id }) { const i = DB.rencontres_rdv.findIndex(x => x.id === p_id); if (i >= 0) DB.rencontres_rdv.splice(i, 1); return null; },
+    creneaux_rencontre({ p_session, p_prof }) { return creneauxDe(DB.rencontres_sessions.find(x => x.id === p_session), p_prof); },
+  });
+
+  // Étape 14 : annuaire, responsables légaux, réglages de notification
+  Object.assign(DB, { responsables_legaux: [], eleve_responsables: [], reglages_notifications: [] });
+  HOOKS.reglages_notifications = o => { if (Array.isArray(o.jours_repos) && o.jours_repos.some(j => j < 1 || j > 7)) throw new Error('violates check constraint "reglages_notifications_jours_repos_check"'); o.actives = o.actives !== false; return o; };
+  HOOKS.responsables_legaux = o => { if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) throw new Error('violates check constraint "responsables_legaux_email_check"'); return o; };
+  Object.assign(RPC, {
+    annuaire_equipe() { return [{ id: 'p-1', nom: 'Martin', prenom: 'Léa', roles: ['professeur', 'professeur_principal'], matieres: ['Mathématiques'], classes: ['5e A'], pp_classes: ['5e A'] },
+      { id: 'p-2', nom: 'Durand', prenom: 'Paul', roles: ['cpe'], matieres: [], classes: [], pp_classes: [] }]; },
+    responsables_eleve({ p_eleve }) { return DB.eleve_responsables.filter(l => l.eleve_id === p_eleve).map(l => { const r = DB.responsables_legaux.find(x => x.id === l.responsable_id) || {};
+      return { lien_id: l.id, responsable_id: r.id, nom: r.nom, prenom: r.prenom, lien: l.lien, principal: l.principal, autorite_parentale: l.autorite_parentale, contact_urgence: l.contact_urgence, telephone: r.telephone || null, telephone2: r.telephone2 || null, email: r.email || null, adresse: r.adresse || null }; })
+      .sort((a, b) => Number(b.principal) - Number(a.principal)); },
+    lier_responsable({ p_eleve, p_resp, p_lien, p_principal, p_autorite, p_urgence }) {
+      if (!['pere', 'mere', 'tuteur', 'tutrice', 'grand_parent', 'autre'].includes(p_lien)) throw new Error('Lien inconnu.');
+      if (p_principal) DB.eleve_responsables.filter(l => l.eleve_id === p_eleve && l.responsable_id !== p_resp).forEach(l => { l.principal = false; });
+      const ex = DB.eleve_responsables.find(l => l.eleve_id === p_eleve && l.responsable_id === p_resp), v = { lien: p_lien, principal: !!p_principal, autorite_parentale: p_autorite !== false, contact_urgence: !!p_urgence };
+      if (ex) { Object.assign(ex, v); return ex.id; } const id = uid(); DB.eleve_responsables.push({ id, eleve_id: p_eleve, responsable_id: p_resp, ...v }); return id; },
+  });
   const client = {
     auth, functions: fonctions,
     from: t => new Q(t),

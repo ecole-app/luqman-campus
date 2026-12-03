@@ -148,5 +148,18 @@ grant execute on function public.definir_rendu(uuid, text), public.marquer_rendu
   public.viser_cahier(uuid, text, text, date, text), public.retirer_visa(uuid), public.etat_visas(), public.copier_qcm(uuid),
   public.peut_voir_rendus(uuid), public.qcm_lisible(uuid), public.qcm_modifiable(uuid), public.eleve_a_enseignement(uuid) to anon;
 
+-- ---- Étape 13 : résultats, orientation, stages, rencontres ----
+grant select, insert, update, delete on public.suivi_annuel_eleves, public.socle_brevet, public.brevet_fiches, public.pix_resultats, public.orientation_voeux, public.orientation_decisions,
+  public.entreprises_stage, public.stages_eleves, public.rencontres_sessions to anon;
+grant select on public.rencontres_rdv to anon;
+grant execute on function public.peut_dossier_classe(uuid), public.peut_dossier_eleve(uuid), public.est_vs_ou_pp(), public.points_socle(int),
+  public.planifier_rdv(uuid, uuid, uuid, time, text, text), public.changer_rdv(uuid, text, text), public.retirer_rdv(uuid), public.creneaux_rencontre(uuid, uuid),
+  public.tableau_resultats(uuid, uuid), public.fiche_suivi_eleve(uuid) to anon;
+
+-- ---- Étape 14 : responsables légaux, notifications, annuaire ----
+grant select, insert, update, delete on public.responsables_legaux, public.eleve_responsables, public.reglages_notifications to anon;
+grant execute on function public.responsable_visible(uuid), public.lier_responsable(uuid, uuid, text, boolean, boolean, boolean), public.responsables_eleve(uuid),
+  public.notifications_autorisees(uuid, timestamptz), public.annuaire_equipe() to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;
