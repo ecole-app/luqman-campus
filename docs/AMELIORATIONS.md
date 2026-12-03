@@ -18,6 +18,7 @@ Légende : **[A]** à faire d'abord (petit, utile) · **[B]** utile, plus gros �
 - **[C]** Langue : seul le français existe ; autres langues pour les familles à décider (point 49). Vraie police pour dyslexiques (OpenDyslexic) à embarquer.
 
 ## 4. Emploi du temps, calendrier et vie scolaire
+- **[A, voulu pour la version finale]** Visuel de la démo (maquettes) dans l'appli finale : accueil « Bonjour » avec 4 chiffres (absents, retards, téléphones au coffre, moyenne) et raccourcis, menu simplifié en une rangée (Accueil, Appel, Téléphones, Notes, Appréciations, Emploi du temps, Mon espace, puis Élèves et Administration). Le style (couleurs, titres, cartes) est déjà repris ; reste l'organisation. À faire avant la mise en service (étape 0b), Opus en effort élevé.
 - **[B]** Charge de travail : durée estimée de chaque devoir (cahier de textes) et total par jour et par classe, pour éviter les semaines surchargées (existe dans Pronote, pas encore ici).
 - **[C]** Accueil : glisser-déposer des cartes, nouvelles cartes (raccourcis, devoirs de la semaine).
 - **[B]** Sortie pédagogique : règle propre (élèves absents du cours sans que ce soit une absence).
