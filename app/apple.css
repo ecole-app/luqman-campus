@@ -1,0 +1,64 @@
+/* Design « Apple » : surcouche visuelle (reprise de l'appli de programmation EPS).
+   CSS pur, aucun HTML ni JS modifié. Impression non touchée. */
+@media screen {
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+  --sable: #f5f5f7; --texte: #1d1d1f; --doux: #6e6e73; --filet: rgba(0,0,0,.09);
+  --ease-out: cubic-bezier(.22,1,.36,1); --ease-sheet: cubic-bezier(.32,.72,0,1);
+  --ombre-sm: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
+  --ombre-md: 0 2px 6px rgba(0,0,0,.05), 0 12px 32px rgba(0,0,0,.09);
+}
+body, body * { font-family: var(--font) !important; }
+code, textarea { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace !important; }
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-tap-highlight-color: transparent; }
+header h1 { font-weight: 700; letter-spacing: -.022em; }
+h2 { font-weight: 700; letter-spacing: -.02em; color: var(--texte); }
+h3 { font-weight: 600; letter-spacing: -.01em; }
+th { letter-spacing: .04em; }
+td, .tablewrap { font-variant-numeric: tabular-nums; }
+
+header { position: sticky; top: 0; z-index: 8; background: rgba(10,46,42,.8);
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid rgba(255,255,255,.14); }
+nav { background: rgba(245,245,247,.82); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: .5px solid rgba(0,0,0,.1); }
+nav .rub { transition: transform .14s var(--ease-out), background-color .2s var(--ease-out), color .2s var(--ease-out); }
+nav .rub:active, nav button:active { transform: scale(.96); transition-duration: .06s; }
+nav button { transition: color .2s var(--ease-out), border-color .2s var(--ease-out); }
+
+.carte { border: .5px solid rgba(0,0,0,.09); border-radius: 16px; box-shadow: var(--ombre-sm); }
+input, select, textarea { border: 1px solid rgba(0,0,0,.12); border-radius: 10px; background: rgba(120,120,128,.08);
+  transition: border-color .2s var(--ease-out), background-color .2s var(--ease-out), box-shadow .2s var(--ease-out); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--sarcelle); background: #fff; box-shadow: 0 0 0 4px rgba(13,148,136,.16); }
+:focus-visible { outline: 3px solid rgba(13,148,136,.45); outline-offset: 2px; }
+header :focus-visible { outline-color: rgba(255,255,255,.75); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+button, a, .rub { touch-action: manipulation; }
+button.b { border-radius: 10px; letter-spacing: -.005em; transition: transform .14s var(--ease-out), background-color .2s var(--ease-out), opacity .2s; }
+button.b:active { transform: scale(.96); transition-duration: .06s; }
+button.b.sec { border: 1px solid rgba(0,0,0,.14); color: var(--texte); }
+button.b.danger { border-radius: 10px; }
+.msg { border-radius: 12px; }
+.compte button { border-radius: 10px; }
+.lien-copie, code { background: rgba(120,120,128,.12); }
+th, td { border-bottom-color: rgba(0,0,0,.07); }
+
+@keyframes lc-entree { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+main > * { animation: lc-entree .35s var(--ease-out) both; }
+
+@media (max-width: 700px) {
+  button.b, nav .rub { min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  main > * { animation: none; }
+  nav .rub:active, nav button:active, button.b:active { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  header { background: #0A2E2A; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  nav { background: #f5f5f7; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .carte { border: 1px solid #1d1d1f; }
+  header { background: #0A2E2A; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+}
