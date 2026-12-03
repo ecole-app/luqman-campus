@@ -7,6 +7,7 @@
     "test:ecrans": "node tests/ecrans/test.mjs",
     "test:edt": "node tests/edt/solveur.test.mjs",
     "test:correcteur": "node tests/correcteur/test.mjs",
+    "test:textes": "node tests/textes/test.mjs",
     "test:fonctions": "deno run --node-modules-dir=none --allow-net --allow-env --allow-read tests/fonctions/gerer-comptes.test.ts"
   },
   "devDependencies": {
