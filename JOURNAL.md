@@ -295,3 +295,6 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Points 74 à 77 pour le directeur. Registre et durées RGPD complétés.
 - **Pour installer sur le projet de test** : `0028`, puis relancer `acces_libre.sql` en entier ; pas de fonction à redéployer.
 - **Installé le 3-12-2026 sur le projet de test** (par Claude via le navigateur intégré) : `0028`, puis `acces_libre.sql` en entier ; aucune fonction à redéployer. Vérifié sur le site : les onglets Travaux à rendre, Ressources, Banque de QCM et Visas s'ouvrent sans erreur.
+
+## 2026-12-03 — Menu regroupé en rubriques
+- Les onglets du haut sont regroupés en 6 rubriques (Accueil, Vie scolaire, Élèves et classes, Notes et bulletins, Pédagogie, Administration) : une rangée de rubriques, puis les onglets de la rubrique ouverte. Cache `lc-app-v28`. Test d'écran ajouté (370).
