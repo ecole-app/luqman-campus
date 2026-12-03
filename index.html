@@ -143,6 +143,7 @@ body.reel #reel{display:block}
 <main id="app"></main>
 <iframe id="reel" title="Appli réelle connectée à Supabase"></iframe>
 <div id="layer"></div>
+<script src="correcteur/correcteur.js"></script>
 <script>
 {
 // ---------- Données fictives ----------
@@ -275,14 +276,28 @@ function corriger(t){return corrigerMots(t.replace(/\s+/g,' ')).replace(/\s+([,.
 
 R.appreciations=()=>{const pp=S.role==='pp'||S.role==='dir';const mid=pp?'all':S.mat;
 return `<div class="row sp"><div><h2>${pp?'Appréciations générales · 4A':'Appréciations · '+MATIERES.find(m=>m.id===S.mat).n}</h2><p class="mute">${pp?'Les appréciations des collègues apparaissent en direct.':'Moyenne et observations à côté de chaque élève.'}</p></div>
-<div class="row">${!pp?`<select id="mat" aria-label="Matière">${MATIERES.map(x=>`<option value="${x.id}" ${x.id===S.mat?'selected':''}>${x.n}</option>`).join('')}</select>`:''}<button class="primary" data-act="proposerTout">Proposer pour la classe</button>${S.role==='dir'?'<button class="teal" data-act="corrigerTout">Corriger l\'orthographe</button>':''}</div></div>
+<div class="row">${!pp?`<select id="mat" aria-label="Matière">${MATIERES.map(x=>`<option value="${x.id}" ${x.id===S.mat?'selected':''}>${x.n}</option>`).join('')}</select>`:''}<button class="primary" data-act="proposerTout">Proposer pour la classe</button>${S.role==='dir'?'<button class="teal" data-act="corrigerTout">Corriger l\'orthographe</button>':''}</div>${S.corrMsg?`<p class="small" role="status" style="margin:10px 0 0">${esc(S.corrMsg)}</p>`:''}</div>
 <p class="note" style="margin-top:8px">Démo : les propositions sont calculées dans la page à partir des notes et des observations (aucun service d'IA appelé).</p>
 <div class="card" style="margin-top:12px;padding:4px 20px">${E.map(e=>{const v=pp?moyGen(e.id):moyMat(S.mat,e.id),c=obsCount(e.id);
 const others=pp?MATIERES.map(m=>APPR[m.id][e.id]?`<div class="small"><b>${m.n}</b> · ${esc(APPR[m.id][e.id])}</div>`:'').join(''):'';
 return `<div class="appr"><div><b>${esc(nom(e))}</b><div class="${cls(v)}">${fmt(v)}</div><div class="row" style="gap:6px;margin-top:6px"><span class="pill">${c.p} +</span><span class="pill r">${c.n} −</span></div>${pp?`<div style="margin-top:6px"><span class="pill g">${avis(e.id).a}</span></div>`:''}</div>
 <div>${others?`<div style="margin-bottom:8px;display:grid;gap:4px">${others}</div>`:pp?'<div class="small mute" style="margin-bottom:8px">Aucune appréciation de collègue pour l\'instant.</div>':''}
 <textarea aria-label="Appréciation ${esc(nom(e))}" data-appr="${mid}" data-i="${e.id}" maxlength="300" spellcheck="true" lang="fr">${esc(APPR[mid]?.[e.id]||'')}</textarea>
-<div class="row" style="margin-top:6px"><button data-act="proposer" data-i="${e.id}" style="padding:6px 12px;font-size:14px;min-height:36px">Proposer</button>${S.role==='dir'?`<button data-act="corriger" data-i="${e.id}" style="padding:6px 12px;font-size:14px;min-height:36px">Corriger</button>`:''}<span class="small mute">${(APPR[mid]?.[e.id]||'').length}/300</span></div></div></div>`}).join('')}</div>`};
+<div class="row" style="margin-top:6px"><button data-act="proposer" data-i="${e.id}" style="padding:6px 12px;font-size:14px;min-height:36px">Proposer</button>${S.role==='dir'?`<button data-act="corriger" data-i="${e.id}" style="padding:6px 12px;font-size:14px;min-height:36px">Corriger</button>`:''}<span class="small mute">${(APPR[mid]?.[e.id]||'').length}/300</span></div>${(REST[e.id]||[]).length?`<p class="small" style="margin:6px 0 0;color:var(--goldd)">À vérifier : ${REST[e.id].map(r=>`<b>${esc(r.mot)}</b>${r.suggestions.length?' ('+r.suggestions.map(esc).join(', ')+')':''}`).join(' · ')}</p>`:''}</div></div>`}).join('')}</div>`};
+const REST={};let corrEnCours=false;
+async function corrigerAppr(ids){
+ if(corrEnCours)return;corrEnCours=true;S.corrMsg='Correction en cours… (le dictionnaire se charge la première fois, quelques secondes)';render();
+ S.horsDico=false;let nb=0,att=0;const noms=E.flatMap(e=>[e.p,e.n]);
+ try{
+  for(const id of ids){
+   const base=corriger(APPR.all[id]||'');
+   let rep={texte:base,corriges:[],restants:[]};
+   try{rep=await window.LCCorrecteur.corriger(base,noms)}catch(err){S.horsDico=true;S.corrMsg='Le dictionnaire n’a pas pu se charger : seules les règles de base ont été appliquées.'}
+   {const a=(APPR.all[id]||'').match(/\S+/g)||[],z=rep.texte.match(/\S+/g)||[];nb+=Math.max(a.filter((w,k)=>w!==z[k]).length,0)}APPR.all[id]=rep.texte;REST[id]=rep.restants;att+=rep.restants.length;
+  }
+  S.corrMsg=(S.horsDico?S.corrMsg+' ':'')+(ids.length?nb+' correction'+(nb>1?'s':'')+' faite'+(nb>1?'s':'')+(att?', '+att+' mot'+(att>1?'s':'')+' à vérifier (en dessous de chaque appréciation).':'.'):'Rien à corriger.');
+ }finally{corrEnCours=false;render()}
+}
 APPR.all=E.map(()=>'');
 
 R.conseil=()=>{const g=E.map(e=>moyGen(e.id));const mc=g.reduce((a,b)=>a+b,0)/g.length;
@@ -344,8 +359,8 @@ const A={
  incident:i=>dialog(`<h2 style="font-size:22px">Incident téléphone · ${esc(nom(E[i]))}</h2><p class="small mute">Constaté à ${now()}. Une observation négative « Téléphone » sera créée.</p><div class="chips" data-g="m">${['Confisqué, rendu en fin de journée','Remis aux parents'].map((t,k)=>`<button data-v="${t}" class="${k?'':'on'}">${t}</button>`).join('')}</div><label class="small" for="il">Lieu</label><input id="il" style="width:100%" value="Cour de récréation">`,()=>{S.telInc[i]=(S.telInc[i]||0)+1;OBS[i].push({pol:'-',t:'Téléphone',m:'Vie scolaire'})}),
  proposer:i=>{const mid=(S.role==='pp'||S.role==='dir')?'all':S.mat;APPR[mid][i]=proposer(mid,i);render()},
  proposerTout:()=>{const mid=(S.role==='pp'||S.role==='dir')?'all':S.mat;E.forEach(e=>{if(!APPR[mid][e.id])APPR[mid][e.id]=proposer(mid,e.id)});render()},
- corriger:i=>{APPR.all[i]=corriger(APPR.all[i]||'');render()},
- corrigerTout:()=>{E.forEach(e=>{if(APPR.all[e.id])APPR.all[e.id]=corriger(APPR.all[e.id])});render()},
+ corriger:async i=>{await corrigerAppr([+i])},
+ corrigerTout:async()=>{await corrigerAppr(E.filter(e=>APPR.all[e.id]).map(e=>e.id))},
  projeter:()=>{S.proj=true;S.projI=0;renderProj()},
  next:()=>{S.projI=(S.projI+1)%E.length;renderProj()},prev:()=>{S.projI=(S.projI-1+E.length)%E.length;renderProj()},
  auto:()=>{S.auto=!S.auto;renderProj()},fermer:()=>{S.proj=false;renderProj();render()}

@@ -10,6 +10,7 @@ jobs:
       - run: npm ci
       - run: npm run test:db
       - run: npm run test:edt
+      - run: npm run test:correcteur
       - run: npm run test:ecrans
       - uses: denoland/setup-deno@v2
         with: { deno-version: v2.x }
