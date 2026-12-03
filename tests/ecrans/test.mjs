@@ -925,6 +925,8 @@ await clic('#ac-raz'); await w(400);
 ok('personnaliser : « Rétablir par défaut » remet tous les blocs dans l’ordre d’origine', await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil; return r.map(b => b.id).join() === 'edt,cahiers,bulletins,remplacements,agenda,pense' && r.every(b => b.on); }));
 await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
 ok('pense-bête enregistré, affiché sans exécuter de code', await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).pense === 'Penser à la sortie VTT <b>vendredi</b>' && document.querySelector('#ac-pense').value.includes('<b>') && !document.querySelector('#ac-pense b')));
+await page.click('#ac-pense', { clickCount: 3 }); await page.keyboard.type('Écrit directement sur le post-it'); await w(1800);
+ok('pense-bête : post-it, enregistrement automatique pendant la frappe', await page.evaluate(() => !!document.querySelector('.ac-postit #ac-pense') && JSON.parse(localStorage.getItem('lc_reglages_accueil')).pense === 'Écrit directement sur le post-it' && /Gardé|Enregistré/.test(document.querySelector('#ac-pense-etat').textContent)));
 await page.$eval('#ac-pense', t => { t.value = 'Brouillon pas encore enregistré'; }); await clic('#ac-suiv'); await w(500);
 ok('pense-bête non enregistré gardé quand on change de semaine', await page.$eval('#ac-pense', t => t.value) === 'Brouillon pas encore enregistré');
 await clic('#ac-cette'); await w(400); await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);

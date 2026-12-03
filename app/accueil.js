@@ -19,7 +19,11 @@
     .ac-liste { list-style:none; margin:0; padding:0; } .ac-liste li { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:7px 0; border-bottom:1px solid var(--filet); font-size:14px; } .ac-liste li:last-child { border-bottom:0; }
     .ac-liste .ac-quand { min-width:120px; color:var(--doux); font-size:13px; } .ac-liste .ac-sp { flex:1 1 160px; }
     .ac-perso { background:#faf7ef; border:1px solid var(--filet); border-radius:12px; padding:12px; margin-bottom:14px; } .ac-perso li { display:flex; align-items:center; gap:8px; padding:5px 0; }
-    .ac-pense { width:100%; min-height:110px; font-family:inherit !important; font-size:14px !important; } .ac-pense-vue { white-space:pre-wrap; font-size:14px; background:#fffdf4; border:1px dashed var(--or); border-radius:8px; padding:8px 10px; }
+    .ac-postit { background:#fff3a8; border-radius:4px 4px 14px 4px; padding:10px 12px 6px; box-shadow:0 8px 14px -8px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.15); transform:rotate(-.6deg); max-width:560px; }
+    .ac-postit textarea.ac-pense { background:transparent !important; border:0 !important; box-shadow:none !important; outline:none; resize:vertical; color:#3b3200; line-height:1.5; padding:2px !important; }
+    .ac-postit textarea.ac-pense::placeholder { color:#8a7a2a; }
+    .ac-postit-pied { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; color:#6b5d10; } .ac-postit-pied .doux { color:#6b5d10; }
+    .ac-pense { width:100%; min-height:130px; font-family:inherit !important; font-size:15px !important; } .ac-pense-vue { white-space:pre-wrap; font-size:14px; background:#fffdf4; border:1px dashed var(--or); border-radius:8px; padding:8px 10px; }
     .ac-mois { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; } .ac-mois .ent { font-size:11px; font-weight:700; color:var(--doux); text-align:center; text-transform:uppercase; }
     .ac-case { min-height:62px; background:#fff; border:1px solid var(--filet); border-radius:6px; padding:2px 3px; font-size:10.5px; overflow:hidden; } .ac-case.hors { background:#f6f1e7; opacity:.6; } .ac-case.auj { outline:2px solid var(--or); }
     .ac-case b { display:block; font-size:11px; } .ac-case i { display:block; font-style:normal; background:#e8e3f6; color:#3a2f6b; border-radius:4px; margin-top:1px; padding:0 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .ac-case i.f { background:#fff4d6; color:#6a4e00; }
@@ -210,9 +214,9 @@
         : `<li><span class="ac-quand">${jjmmaa(jourP(e.d))}${e.journee ? '' : ' · ' + esc(heureP(e.d))}</span><span class="ac-sp">${esc(e.t)}${e.classe ? ' · ' + esc(e.classe) : ''}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${tag(TYPES_EVT[e.type] || e.type)}</li>`).join('')}</ul>`
         : '<p class="doux">Rien de prévu pour le moment.</p>'}</div>`;
   };
-  const blocPense = () => `<div class="carte ac-bloc"><h2>Pense-bête <small>privé : vous seul le voyez</small></h2>
-      <textarea class="ac-pense" id="ac-pense" maxlength="3000" placeholder="Une idée, un rappel, une liste…">${esc(A.reg.pense)}</textarea>
-      <div class="barre" style="margin-top:6px"><button class="b" id="ac-pense-ok">Enregistrer</button>${A.reg.local ? '<span class="doux">Mode test : gardé sur cet appareil seulement.</span>' : ''}</div></div>`;
+  const blocPense = () => `<div class="carte ac-bloc ac-postit-carte"><h2>Pense-bête <small>privé : vous seul le voyez</small></h2>
+      <div class="ac-postit"><textarea class="ac-pense" id="ac-pense" maxlength="3000" aria-label="Pense-bête : écrivez directement sur le post-it" placeholder="Écrivez ici : une idée, un rappel, une liste…">${esc(A.reg.pense)}</textarea>
+      <div class="ac-postit-pied"><span id="ac-pense-etat" class="doux" role="status">${A.reg.local ? 'Gardé sur cet appareil (mode test).' : 'Enregistré automatiquement.'}</span><button class="lien" id="ac-pense-ok">Enregistrer</button></div></div></div>`;
   const BLOCS = { edt: ['Emploi du temps de la semaine', blocEdt], cahiers: ['Cahiers de textes à remplir', blocCahiers], bulletins: ['Bulletins', blocBulletins], remplacements: ['Remplacements', blocRemplacements], agenda: ['Agenda', blocAgenda], pense: ['Pense-bête', blocPense] };
 
   const panneauPerso = () => {
@@ -256,6 +260,9 @@
     const deplacer = (id, sens) => { const l = blocs(), i = l.findIndex(b => b.id === id), j = i + sens; if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; maj(l); };
     document.querySelectorAll('[data-ac-haut]').forEach(x => x.onclick = () => deplacer(x.dataset.acHaut, -1));
     document.querySelectorAll('[data-ac-bas]').forEach(x => x.onclick = () => deplacer(x.dataset.acBas, 1));
+    const ps = $('#ac-pense'); if (ps) { let tm = null; const etat = t => { const e = $('#ac-pense-etat'); if (e) e.textContent = t; };
+      const sauver = async () => { clearTimeout(tm); if (!A.reg) return; A.reg.pense = ps.value.slice(0, 3000); etat('Enregistrement…'); const r = await sauver_reglages(); etat(r ? (A.reg.local ? 'Gardé sur cet appareil (mode test).' : 'Enregistré ✓') : 'Échec de l’enregistrement.'); };
+      ps.addEventListener('input', () => { etat('…'); clearTimeout(tm); tm = setTimeout(sauver, 900); }); ps.addEventListener('blur', () => { if (tm) sauver(); }); }
     const ok = $('#ac-pense-ok'); if (ok) ok.onclick = async () => { A.reg.pense = $('#ac-pense').value.slice(0, 3000); const r = await sauver_reglages(); if (r) dire('ok', 'Pense-bête enregistré.'); refaire(); };
     const raz = $('#ac-raz'); if (raz) raz.onclick = () => maj(DEFAUT.map(id => ({ id, on: true })));
     const ics = $('#ac-ics'); if (ics) ics.onclick = () => exporterIcs($('#ac-ics-duree').value);

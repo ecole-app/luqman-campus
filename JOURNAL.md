@@ -362,3 +362,6 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Nouveau `app/appr-textes.js` : ton Encourageant / Neutre / Ferme, piste de progrès placée après chaque point négatif (travail, baisse, non rendus, absences, retards, disciplines), clôture selon le ton, prénom facultatif, formulations sans accord.
 - `app/bulletins.js` : barre de ton + case « Utiliser le prénom » (mémorisés sur l'appareil), bouton « 🎚 Les 3 tons » (matière et générale) pour comparer et choisir.
 - Tests : `test:textes` (15), `test:ecrans` 415/415. Cache SW v39. Aucune modification de la base.
+
+## 2026-12-03 — Pense-bête en post-it
+- Accueil : le pense-bête est un post-it jaune où l'on écrit directement ; enregistrement automatique (pause de frappe ou sortie du champ), bouton « Enregistrer » conservé. Cache SW v40. Tests écrans 416/416.
