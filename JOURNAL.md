@@ -350,3 +350,5 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 
 ## 2026-12-03 — Visuel final
 - Décision d’Ahmed : la version finale doit avoir le visuel de la démo (accueil et menu). Noté dans docs/AMELIORATIONS.md, à faire avant l’étape 0b. Pas commencé.
+
+- Démo, bouton « Corriger » : corrige aussi les accords simples (« une participations » devient « une participation ») et des fautes de « trimestre ».
