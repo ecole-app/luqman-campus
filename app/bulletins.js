@@ -11,6 +11,9 @@
   const B = { sub: 'matiere', bsub: 'suivi', classeId: '', ensId: '', periodeId: '', statut: 'ouvert', appr: {}, moy: {}, moyPrev: {}, nr: {}, nbNotes: {},
     elements: '', data: null, prev: null, suivi: null, phrases: [], apercu: '', ouvertPhrases: null, filtrePhr: '', confirmer: null, modifPhr: null, uid: null, mep: null, mepSale: false, mepOuvert: false, retouche: false, retouches: {}, cycle: null, cycleErr: '', cycleEleve: '', toutes: null, seulIncompletes: false, histoId: '', histo: [], maxAppr: 400, maxElem: 600, mentions: [], avis: {} };
   window.__LC.B = B;
+  // Ton des propositions (encourageant, neutre, ferme) et prénom : mémorisés sur cet appareil.
+  try { B.ton = ['encourageant', 'neutre', 'ferme'].includes(localStorage.getItem('lc_ton')) ? localStorage.getItem('lc_ton') : 'neutre'; B.prenom = localStorage.getItem('lc_prenom') !== '0'; } catch (e) { B.ton = 'neutre'; B.prenom = true; }
+  B.trois = null;   // { id, options: [{ ton, libelle, texte }] } : les 3 versions proposées pour un élève
   // Sous-onglets ajoutés par d'autres fichiers (étape 10 : relevé de notes, parcours et engagements, anciens bulletins).
   const EXT = window.LCVS.bulletinsExt = { onglets: [], vues: {}, liens: {}, charger: {}, asub: [], avues: {}, aliens: {}, acharger: {} };
 
@@ -22,6 +25,10 @@
     .ap-l textarea:disabled { background:#f3f0e8; color:#555; }
     .ap-pied { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:4px; font-size:12px; color:#6b6b6b; }
     .ap-pied .trop { color:#e11d00; font-weight:700; } .ap-pied .ok { color:var(--ok, #2f9e5b); } .ap-pied .att { color:#b45309; } .ap-pied .err { color:#e11d00; }
+    .ap-ton { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0 10px; }
+    .ap-chip { font:inherit; font-size:13px; font-weight:600; padding:7px 14px; border-radius:999px; border:1.5px solid var(--filet); background:#fff; color:var(--texte); cursor:pointer; min-height:36px; }
+    .ap-chip.on { background:var(--sarcelle); border-color:var(--sarcelle); color:#fff; }
+    .ap-trois { display:grid; gap:8px; margin-top:8px; } .ap-opt { background:#fff; border:1px solid var(--filet); border-radius:12px; padding:8px 12px; } .ap-opt p { margin:4px 0 6px; font-size:14px; }
     .ap-phr { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; } .ap-phr button { font-size:12px; padding:5px 9px; border-radius:999px; border:1px solid #d8d0bd; background:#fff; cursor:pointer; text-align:left; }
     .evo-h { color:#2f9e5b; font-weight:700; } .evo-b { color:#e11d00; font-weight:700; }
     .bu-suivi td.c { text-align:center; } .barre-prog { height:8px; background:#eee7d6; border-radius:4px; overflow:hidden; min-width:80px; } .barre-prog i { display:block; height:100%; background:#0b5d4b; }
@@ -74,21 +81,15 @@
 
   // ---------- Propositions d'appréciation (règles fixes, sans IA externe : aucune donnée ne sort de l'appli) ----------
   // Formulations neutres (sans accord masculin/féminin), à relire et compléter par le professeur.
-  function proposerMatiere(e) {
-    const m = B.moy[e.id], m0 = B.moyPrev[e.id], nr = B.nr[e.id] || 0, nb = B.nbNotes[e.id] || 0, g = e.id + B.ensId + B.periodeId;
-    if (m == null) return nb ? '' : 'Pas assez d’évaluations sur la période pour établir un bilan chiffré.';
-    const bandes = [
-      [16, ['Excellent travail : les acquis sont solides et la rigueur remarquable.', 'Très bons résultats, fruit d’un travail sérieux et régulier.', 'Un trimestre remarquable : maîtrise des notions et implication constante.']],
-      [14, ['Très bon trimestre : les notions sont bien maîtrisées.', 'Très bon ensemble, porté par un travail régulier.', 'Des résultats très satisfaisants et une bonne implication.']],
-      [12, ['Bon trimestre : les acquis sont satisfaisants.', 'Bon ensemble ; le travail est régulier.', 'Résultats satisfaisants ; il faut maintenir cet investissement.']],
-      [10, ['Ensemble correct, mais certaines notions restent fragiles.', 'Résultats justes : un travail plus approfondi permettrait de progresser.', 'Des bases correctes, à consolider par un travail plus régulier.']],
-      [8, ['Résultats insuffisants : les notions essentielles doivent être retravaillées.', 'Des difficultés réelles ; il faut reprendre les leçons régulièrement.', 'Trimestre fragile : un travail plus régulier est indispensable.']],
-      [-1, ['De grandes difficultés ce trimestre : un travail sérieux et régulier doit être engagé rapidement.', 'Les acquis sont très insuffisants ; il faut solliciter de l’aide et reprendre les bases.', 'Trimestre très difficile : il est urgent de se mettre au travail.']]];
-    const t = [choisir(bandes.find(([s]) => m >= s)[1], g)];
-    if (m0 != null && m - m0 >= 1.5) t.push(choisir(['Des progrès nets par rapport à la période précédente.', 'En nette progression : les efforts paient.'], g + 'p'));
-    else if (m0 != null && m0 - m >= 1.5) t.push(choisir(['Résultats en baisse par rapport à la période précédente : il faut se ressaisir.', 'Un recul par rapport à la période précédente, à surveiller.'], g + 'b'));
-    if (nr) t.push(nr > 1 ? `Attention : ${nr} travaux non rendus.` : 'Attention au travail non rendu.');
-    return t.join(' ').slice(0, B.maxAppr);
+  const TX = () => window.LCTextes;
+  const prenomPour = e => (B.prenom ? e.prenom : '');
+  function proposerMatiere(e, ton) {
+    return TX().matiere({ m: B.moy[e.id], m0: B.moyPrev[e.id], nr: B.nr[e.id] || 0, nb: B.nbNotes[e.id] || 0, prenom: prenomPour(e), graine: e.id + B.ensId + B.periodeId, max: B.maxAppr }, ton || B.ton);
+  }
+  const ctxGenerale = el => ({ m: el.moyenne == null ? null : Number(el.moyenne), m0: B.prev ? (B.prev.eleves.find(x => x.id === el.id) || {}).moyenne : null, faibles: Object.values(el.resultats || {}).filter(r => r.moyenne != null && Number(r.moyenne) < N.params.bas).length, a: el.absences || {}, prenom: prenomPour(el), graine: el.id + B.periodeId, max: B.maxAppr });
+  function proposerGenerale(el, ton) {
+    const c = ctxGenerale(el); if (c.m0 != null) c.m0 = Number(c.m0);
+    return TX().generale(c, ton || B.ton);
   }
   function mentionProposee(el) {
     const m = el.moyenne == null ? null : Number(el.moyenne); if (m == null) return '';
@@ -101,27 +102,6 @@
     if (m0 != null && m - Number(m0) >= 1.5) return dispo('Encouragements');
     if (m < a.avertissement) return dispo('Avertissement travail');
     return '';
-  }
-  function proposerGenerale(el) {
-    const m = el.moyenne == null ? null : Number(el.moyenne), g = el.id + B.periodeId;
-    const m0 = B.prev ? (B.prev.eleves.find(x => x.id === el.id) || {}).moyenne : null;
-    const moys = Object.entries(el.resultats || {}).filter(([, r]) => r.moyenne != null);
-    const faibles = moys.filter(([, r]) => Number(r.moyenne) < N.params.bas).length;
-    const t = [];
-    if (m == null) t.push('Bilan à compléter : trop peu d’évaluations sur la période.');
-    else if (m >= 16) t.push(choisir(['Excellent trimestre dans l’ensemble des disciplines. Toutes nos félicitations.', 'Un trimestre remarquable : travail, sérieux et résultats sont au rendez-vous.'], g));
-    else if (m >= 14) t.push(choisir(['Très bon trimestre : le travail est sérieux et les résultats solides.', 'Très bon ensemble ; continuez ainsi.'], g));
-    else if (m >= 12) t.push(choisir(['Bon trimestre. Le travail est régulier ; il faut viser encore plus haut.', 'Un bon ensemble, à consolider dans les disciplines les plus fragiles.'], g));
-    else if (m >= 10) t.push(choisir(['Trimestre correct mais inégal : un travail plus régulier est attendu.', 'Les résultats sont justes ; l’investissement doit être renforcé.'], g));
-    else t.push(choisir(['Trimestre insuffisant : une mise au travail sérieuse est indispensable.', 'Des difficultés importantes dans plusieurs disciplines : il faut réagir dès maintenant.'], g));
-    if (m != null && m0 != null && m - m0 >= 1.5) t.push('Les progrès sont nets et doivent être poursuivis.');
-    if (m != null && m0 != null && m0 - m >= 1.5) t.push('Les résultats sont en baisse par rapport au trimestre précédent.');
-    if (faibles >= 2) t.push(`Des difficultés dans ${faibles} disciplines appellent un travail ciblé.`);
-    const a = el.absences || {};
-    if (a.non_justifiees >= 2) t.push('Les absences non justifiées doivent cesser.');
-    else if (a.demi_journees >= 4) t.push('Les absences nombreuses pénalisent les apprentissages.');
-    if (a.retards >= 3) t.push('La ponctualité doit être améliorée.');
-    return t.join(' ').slice(0, B.maxAppr);
   }
 
   // ---------- File d'attente hors ligne des appréciations ----------
@@ -256,6 +236,15 @@
     return `<div class="carte" style="background:#fff;margin-top:6px"><strong class="petit">Historique de cette appréciation</strong>${!h.length ? '<p class="petit">Aucune modification enregistrée.</p>' : h.map(x => `<div class="petit" style="margin-top:6px"><strong>${dt(x.horodatage)}</strong> · ${esc(x.auteur)} · ${x.operation === 'INSERT' ? 'saisie' : x.operation === 'DELETE' ? 'effacée' : 'modifiée'}
       ${x.avant ? `<div style="color:#8a8a8a;text-decoration:line-through">${esc(x.avant)}</div>` : ''}${x.apres ? `<div>${esc(x.apres)}</div>` : ''}</div>`).join('')}</div>`;
   }
+  function barreTon() {
+    return `<div class="ap-ton" role="group" aria-label="Ton des propositions"><span class="petit">Ton des propositions :</span>
+      ${TX().TONS.map(([k, l]) => `<button type="button" class="ap-chip ${B.ton === k ? 'on' : ''}" data-ton="${k}" aria-pressed="${B.ton === k}">${l}</button>`).join('')}
+      <label class="petit"><input type="checkbox" id="a-prenom" ${B.prenom ? 'checked' : ''}> Utiliser le prénom</label></div>`;
+  }
+  function blocTrois(id) {
+    if (!B.trois || B.trois.id !== id) return '';
+    return `<div class="ap-trois">${B.trois.options.map((o, i) => `<div class="ap-opt"><strong class="petit">${esc(o.libelle)}</strong><p>${esc(o.texte) || '<em>Rien à proposer (pas assez de notes).</em>'}</p>${o.texte ? `<button class="lien" data-choix="${i}" data-pour3="${id}">Utiliser cette version</button>` : ''}</div>`).join('')}<button class="lien" data-fermer3="1">Fermer</button></div>`;
+  }
   function vueMatiere() {
     if (!B.ensId) return '<p class="doux">Aucune matière pour cette classe.</p>';
     const ro = !monEns() || fige(), els = elevesClasse();
@@ -266,14 +255,15 @@
       return `<div class="ap-l" data-e="${e.id}"><span class="ap-n">${esc(nomEl(e))}<span class="ap-info">${B.nbNotes[e.id] ? B.nbNotes[e.id] + ' note' + (B.nbNotes[e.id] > 1 ? 's' : '') : 'aucune note'}${B.nr[e.id] ? ' · ' + B.nr[e.id] + ' non rendu' + (B.nr[e.id] > 1 ? 's' : '') : ''}</span></span>
         <span>${m != null ? O.pastille(m) : '<span class="note vide">—</span>'} ${evo}</span>
         <div class="ap-txt"><textarea data-appr="${e.id}" data-dictee ${ro ? 'disabled' : ''} maxlength="${B.maxAppr + 50}" placeholder="Acquisitions, progrès, difficultés…">${esc(t)}</textarea>
-          <div class="ap-pied">${compteur(t.length, B.maxAppr)}${ro ? '' : ` <button class="lien" data-prop="${e.id}">💡 Proposer</button> <button class="lien" data-ouvphr="${e.id}">📋 Phrases</button>`} <button class="lien" data-histo="${e.id}">🕘 Historique</button><span class="etat"></span></div>${ro ? '' : chipsPhrases(e.id)}${blocHisto(e.id)}</div></div>`;
+          <div class="ap-pied">${compteur(t.length, B.maxAppr)}${ro ? '' : ` <button class="lien" data-prop="${e.id}">💡 Proposer</button> <button class="lien" data-trois="${e.id}">🎚 Les 3 tons</button> <button class="lien" data-ouvphr="${e.id}">📋 Phrases</button>`} <button class="lien" data-histo="${e.id}">🕘 Historique</button><span class="etat"></span></div>${ro ? '' : blocTrois(e.id) + chipsPhrases(e.id)}${blocHisto(e.id)}</div></div>`;
     }).join('');
     return `<div class="carte" style="background:#faf7ef"><h3>Principaux éléments du programme travaillés</h3>
         <textarea id="a-elem" ${ro ? 'disabled' : ''} rows="2" style="width:100%" placeholder="Ex. : course de durée, badminton, sauvetage aquatique… (identique pour toute la classe)">${esc(B.elements)}</textarea>
         <div class="ap-pied">${compteur(B.elements.length, B.maxElem)}<span class="etat" id="a-elem-etat"></span></div></div>
+      ${ro ? '' : barreTon()}
       <div class="barre"><span class="petit"><strong>${faits}/${els.length}</strong> appréciations saisies${ro && !monEns() ? ' · lecture seule (matière d’un collègue)' : ''}</span>
         ${ro ? '' : '<button class="b sec" id="a-prop-tous">💡 Proposer pour les cases vides</button>'}</div>
-      <p class="petit">Enregistrement automatique. « Proposer » rédige un brouillon à partir des notes de la période (moyenne, évolution, travaux non rendus) : à relire et personnaliser. Aucune donnée n’est envoyée hors de l’appli.</p>
+      <p class="petit">Enregistrement automatique. « Proposer » rédige un brouillon à partir des notes de la période (moyenne, évolution, travaux non rendus) dans le ton choisi, avec une piste de progrès après chaque point négatif ; « Les 3 tons » montre les trois versions : à relire et personnaliser. Aucune donnée n’est envoyée hors de l’appli.</p>
       <div id="a-lignes">${lignes}</div>`;
   }
   function vueGenerale() {
@@ -291,9 +281,9 @@
         <div class="ap-pied">${compteur((el.generale || '').length, B.maxAppr)}
           <label>Mention <select data-mention="${el.id}" ${ro ? 'disabled' : ''}>${opt('', 'Aucune', !el.mention)}${B.mentions.map(m => opt(m, m, el.mention === m)).join('')}</select></label>
           ${prop && prop !== el.mention ? `<span>Proposée : <strong>${esc(prop)}</strong>${ro ? '' : ` <button class="lien" data-appmention="${el.id}" data-m="${esc(prop)}">appliquer</button>`}</span>` : ''}
-          ${ro ? '' : `<button class="lien" data-propg="${el.id}">💡 Proposer</button>`}<span class="etat"></span></div></div>`;
+          ${ro ? '' : `<button class="lien" data-propg="${el.id}">💡 Proposer</button> <button class="lien" data-troisg="${el.id}">🎚 Les 3 tons</button>`}<span class="etat"></span></div>${ro ? '' : blocTrois(el.id)}</div>`;
     }).join('');
-    return `<p class="petit">La mention proposée découle des seuils réglés (Bulletins › Réglages). La décision finale revient au conseil de classe.</p>${lignes || '<p class="doux">Aucun élève.</p>'}`;
+    return `${ro ? '' : barreTon()}<p class="petit">La mention proposée découle des seuils réglés (Bulletins › Réglages). La décision finale revient au conseil de classe.</p>${lignes || '<p class="doux">Aucun élève.</p>'}`;
   }
   function vuePhrases() {
     const cats = [...new Set(B.phrases.map(p => p.categorie))].sort((a, b) => a.localeCompare(b, 'fr'));
@@ -369,6 +359,17 @@
         ta.value = (ta.value.trim() ? ta.value.trim() + ' ' : '') + p.texte; ta.dispatchEvent(new Event('input')); ta.dispatchEvent(new Event('change'));
       });
     }
+    // Ton, prénom et les 3 versions (appréciations par matière et générale)
+    document.querySelectorAll('[data-ton]').forEach(b => b.onclick = () => { B.ton = b.dataset.ton; try { localStorage.setItem('lc_ton', B.ton); } catch (e) { /* rien */ } B.trois = null; refaire(); });
+    const pre = $('#a-prenom'); if (pre) pre.onchange = () => { B.prenom = pre.checked; try { localStorage.setItem('lc_prenom', B.prenom ? '1' : '0'); } catch (e) { /* rien */ } B.trois = null; };
+    document.querySelectorAll('[data-trois]').forEach(b => b.onclick = () => {
+      const e = S.eleves.find(x => x.id === b.dataset.trois); B.trois = B.trois && B.trois.id === e.id ? null : { id: e.id, type: 'matiere', options: TX().trois((c, t) => proposerMatiere(e, t), null).map(o => o) }; refaire(); });
+    document.querySelectorAll('[data-troisg]').forEach(b => b.onclick = () => {
+      const el = B.data.eleves.find(x => x.id === b.dataset.troisg); B.trois = B.trois && B.trois.id === el.id ? null : { id: el.id, type: 'generale', options: TX().trois((c, t) => proposerGenerale(el, t), null) }; refaire(); });
+    document.querySelectorAll('[data-choix]').forEach(b => b.onclick = () => {
+      const o = B.trois.options[Number(b.dataset.choix)], id = b.dataset.pour3, ta = $(`[data-appr="${id}"]`) || $(`[data-gen="${id}"]`); if (!ta || !o) return;
+      ta.value = ta.value.trim() ? ta.value.trim() + ' ' + o.texte : o.texte; B.trois = null; const bloc = b.closest('.ap-trois'); if (bloc) bloc.remove(); ta.dispatchEvent(new Event('input')); ta.dispatchEvent(new Event('change')); });
+    document.querySelectorAll('[data-fermer3]').forEach(b => b.onclick = () => { B.trois = null; refaire(); });
     if (B.sub === 'generale') {
       document.querySelectorAll('[data-gen]').forEach(ta => {
         const etat = ta.nextElementSibling.querySelector('.etat'); let minuteur;
