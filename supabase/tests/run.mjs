@@ -1380,12 +1380,13 @@ await test('accès libre : un visiteur voit les élèves et peut lancer le contr
   const a = await as('anon', 'select * from eleves'); const b = await as('anon', `select controler_import_eleves('[{"nom":"A"}]'::jsonb) as r`);
   return a.ok && a.res.rows.length > 0 && b.ok; });
 await test('accès libre : appel, cours fictifs du jour et coffre fonctionnent sans connexion', async () => {
-  const a = await as('anon', 'select dev_creer_cours_du_jour() as n'); const c = await as('anon', `select c.id from cours c join enseignements e on e.id = c.enseignement_id where e.classe_id = '${cl5}' limit 1`);
+  const a = await as('anon', 'select dev_creer_cours_du_jour() as n'); const c = await as('anon', `select c.id from cours c join enseignements e on e.id = c.enseignement_id where e.classe_id = '${cl5}' and exists (select 1 from eleves_du_cours(c.id) x where x.eleve_id = '${adam}') order by c.debut, c.id limit 1`);
   const b = await as('anon', `select ouvrir_appel('${c.res?.rows?.[0]?.id}') as n`);
   const d = await as('anon', `select deposer_telephone('${sarah}', 'C1')`);
   const e = await as('anon', `update presences set statut='absent' where cours_id='${c.res?.rows?.[0]?.id}' and eleve_id='${adam}' returning statut`);
   const f = await as('anon', `insert into observations(eleve_id,type,texte) values ('${adam}','autre','test libre') returning id`);
-  return a.ok && a.res.rows[0].n > 0 && b.ok && b.res.rows[0].n > 0 && d.ok && e.ok && e.res.rows.length === 1 && f.ok; });
+  return a.ok && a.res.rows[0].n > 0 && b.ok && b.res.rows[0].n > 0 && d.ok && e.ok && e.res.rows.length === 1 && f.ok
+    || JSON.stringify([a.err, b.err, d.err, e.err, e.ok && e.res.rows.length, f.err, b.ok && b.res.rows[0].n, (await db.query(`select classe_id = '${cl5}' as a5 from eleves where id = '${adam}'`)).rows[0]]); });
 await test('accès libre : justification, surveillance et calendrier fonctionnent sans connexion', async () => {
   const a = await as('anon', 'select * from eleves_a_surveiller()'); const b = await as('anon', `insert into fermetures(debut, fin, motif) values (current_date + 100, current_date + 101, 'Test') returning id`);
   const c = await as('anon', 'select * from liste_professeurs()');
