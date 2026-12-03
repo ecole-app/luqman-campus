@@ -912,6 +912,9 @@ await page.$eval('[data-ac-haut="agenda"]', b => b.click()); await w(400);
 const reg = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')));
 ok('personnaliser : blocs masqués et ordre gardés (sur l’appareil en mode test)', reg && reg.accueil.find(b => b.id === 'pense').on === false && reg.accueil.findIndex(b => b.id === 'agenda') < reg.accueil.findIndex(b => b.id === 'remplacements') && !(await page.$('#ac-pense')));
 await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
+await page.$eval('[data-ac-haut="agenda"]', b => b.click()); await w(300); await page.$eval('[data-ac-on="edt"]', c => c.click()); await w(300);
+await clic('#ac-raz'); await w(400);
+ok('personnaliser : « Rétablir par défaut » remet tous les blocs dans l’ordre d’origine', await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil; return r.map(b => b.id).join() === 'edt,cahiers,bulletins,remplacements,agenda,pense' && r.every(b => b.on); }));
 await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
 ok('pense-bête enregistré, affiché sans exécuter de code', await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).pense === 'Penser à la sortie VTT <b>vendredi</b>' && document.querySelector('#ac-pense').value.includes('<b>') && !document.querySelector('#ac-pense b')));
 await page.$eval('#ac-pense', t => { t.value = 'Brouillon pas encore enregistré'; }); await clic('#ac-suiv'); await w(500);
@@ -1145,6 +1148,8 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   ok('préférences : rétablir les valeurs par défaut', await page.evaluate(() => document.documentElement.style.fontSize === '' && !document.documentElement.classList.contains('lc-contraste')));
   await page.$eval('#p-n-actives', e => { e.checked = false; }); await rens('#p-n-debut', '20:00'); await rens('#p-n-fin', '06:30'); await page.$eval('[data-p-jour="3"]', e => { e.checked = true; }); await clic('#p-n-ok'); await w(400);
   ok('préférences : plage de repos et jours enregistrés', await page.evaluate(() => { const r = __DB.reglages_notifications[0]; return r && r.actives === false && r.plage_debut === '20:00' && r.plage_fin === '06:30' && r.jours_repos.includes(3) && r.jours_repos.includes(6); }), await texte());
+  await clic('#p-accueil'); await w(500);
+  ok('préférences : « Personnaliser l’accueil » ouvre l’accueil avec son panneau', await page.evaluate(() => S.tab === 'accueil' && !!document.querySelector('#ac-raz') && !!document.querySelector('[data-ac-haut]')), await texte());
   await page.evaluate(() => { window.__LCAuth.compte = null; }); await onglet('trombinoscope'); await onglet('preferences');
   ok('préférences (démo, sans compte) : notifications indisponibles, accessibilité gardée sur l’appareil sans erreur', /mode démo/.test(await texte()) && !(await page.$('#p-n-ok')), await texte());
   await clic('#p-ok'); await w(300);

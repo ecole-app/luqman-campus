@@ -182,13 +182,14 @@
       <div class="an-grid"><label>Pas de notification à partir de<input type="time" id="p-n-debut" value="${esc(n.debut)}"></label><label>… jusqu'à<input type="time" id="p-n-fin" value="${esc(n.fin)}"></label></div>
       <p>Jours de repos : ${Object.entries(JOURS).map(([k, v]) => `<label><input type="checkbox" data-p-jour="${k}" ${n.jours.includes(Number(k)) ? 'checked' : ''}> ${v}</label>`).join(' ')}</p>
       <button id="p-n-ok">Enregistrer</button></div>` : '<div class="carte"><h2>Notifications</h2><p class="doux">Les notifications et le droit à la déconnexion se règlent une fois connecté à un compte (indisponible en mode démo).</p></div>';
+    const accueil = `<div class="carte"><h2>Accueil</h2><p class="doux">Choisissez les cartes de l'accueil (emploi du temps, cahiers, agenda, pense-bête…), leur ordre et celles à masquer. Connecté, le réglage suit votre compte sur téléphone et ordinateur.</p><button class="b sec" id="p-accueil">Personnaliser l'accueil</button></div>`;
     return `<div class="carte"><h2>Accessibilité</h2>${msg()}${PF.err ? `<div class="msg err">${esc(PF.err)}</div>` : ''}
       <div class="an-grid"><label>Taille du texte : ${a.taille} %<input type="range" id="p-taille" min="100" max="160" step="10" value="${a.taille}"></label>
       <label>Langue<select id="p-langue"><option value="fr" selected>Français</option></select></label></div>
       <p><label><input type="checkbox" id="p-contraste" ${a.contraste ? 'checked' : ''}> Contraste renforcé</label><br>
       <label><input type="checkbox" id="p-dys" ${a.police_dys ? 'checked' : ''}> Police et espacement adaptés à la lecture</label><br>
       <label><input type="checkbox" id="p-calme" ${a.mouvement_reduit ? 'checked' : ''}> Réduire les animations</label></p>
-      <button id="p-ok">Enregistrer</button> <button id="p-raz" class="an-mini">Rétablir les valeurs par défaut</button></div>${notif}`;
+      <button id="p-ok">Enregistrer</button> <button id="p-raz" class="an-mini">Rétablir les valeurs par défaut</button></div>${accueil}${notif}`;
   }
   function liensPrefs() {
     const lire = () => accOk({ taille: Number($('#p-taille').value), contraste: $('#p-contraste').checked, police_dys: $('#p-dys').checked, mouvement_reduit: $('#p-calme').checked, langue: 'fr' });
@@ -201,6 +202,7 @@
       if (r.error) { PF.err = 'Enregistré sur cet appareil seulement : ' + erreurMsg(r.error); } else { PF.err = ''; dire('ok', 'Réglages enregistrés.'); }
       refaire(); };
     const t = $('#p-taille'); if (t) t.oninput = () => appliquerAcc({ ...lire() });
+    const pa = $('#p-accueil'); if (pa) pa.onclick = () => window.LCVS.persoAccueil && window.LCVS.persoAccueil();
     const ok = $('#p-ok'); if (ok) ok.onclick = () => sauver(lire());
     const raz = $('#p-raz'); if (raz) raz.onclick = () => sauver({ ...ACC_DEFAUT });
     const no = $('#p-n-ok'); if (no) no.onclick = async () => {

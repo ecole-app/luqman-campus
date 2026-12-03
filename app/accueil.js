@@ -9,6 +9,7 @@
     .ac-tete { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; } .ac-tete h2 { margin:0; flex:1 1 200px; }
     .ac-bloc h2 { display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .ac-bloc h2 small { font-family:'DM Sans',sans-serif; font-size:12.5px; color:var(--doux); font-weight:400; }
     .ac-mini { padding:4px 9px !important; font-size:12.5px !important; font-weight:600 !important; }
+    @media (max-width:700px) { .ac-perso .ac-mini { min-width:44px; min-height:40px; font-size:16px !important; } .ac-perso label { padding:6px 0; } }
     .ac-jours { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; }
     .ac-jour h4 { margin:0 0 6px; font-size:13px; color:var(--vert); text-transform:capitalize; } .ac-jour.auj h4 { background:var(--or); color:#fff; border-radius:6px; padding:2px 6px; }
     .ac-c { border-radius:8px; padding:6px 8px; margin-bottom:6px; font-size:12.5px; border-left:4px solid var(--sarcelle); background:#eef5f4; }
@@ -54,6 +55,7 @@
   // ---------- Droits et réglages personnels ----------
   const A = { droits: null, cpe: false, d: null, horsLigne: false, semaine: '', plan: [], fer: [], evts: [], reg: null, perso: false, aPourvoir: null };
   window.__LC.A11 = A;
+  window.LCVS.persoAccueil = () => { A.perso = true; aller('accueil'); };
   async function charger_droits() {
     if (A.droits) return;
     const [a, b] = await Promise.all([sb.rpc('mes_droits_edt'), sb.rpc('mes_droits_vie_scolaire')]);
@@ -215,9 +217,10 @@
 
   const panneauPerso = () => {
     const l = blocs();
-    return `<div class="ac-perso"><h3>Personnaliser l’accueil</h3><p class="doux">Cochez les blocs à afficher et changez leur ordre.</p>
+    return `<div class="ac-perso"><h3>Personnaliser l’accueil</h3><p class="doux">Cochez les blocs à afficher et changez leur ordre avec ↑ et ↓. ${A.reg && A.reg.local ? 'Sans connexion, ce réglage reste sur cet appareil.' : 'Ce réglage suit votre compte : même accueil sur téléphone et sur ordinateur.'}</p>
       <ul class="ac-liste">${l.map((b, i) => `<li><label><input type="checkbox" data-ac-on="${b.id}" ${b.on ? 'checked' : ''}> ${esc(BLOCS[b.id][0])}</label>
         <span style="margin-left:auto"><button class="b sec ac-mini" data-ac-haut="${b.id}" ${i === 0 ? 'disabled' : ''} aria-label="Monter">↑</button> <button class="b sec ac-mini" data-ac-bas="${b.id}" ${i === l.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button></span></li>`).join('')}</ul>
+      <div class="barre"><button class="b sec ac-mini" id="ac-raz">Rétablir l’ordre et les blocs par défaut</button></div>
       <h3 style="margin-top:12px">Agenda de mon téléphone</h3><p class="doux">Télécharge votre emploi du temps au format iCal (fichier .ics) : ouvrez-le avec l’agenda de votre téléphone. Il contient les matières, classes et salles, pas de noms d’élèves.</p>
       <div class="barre"><select id="ac-ics-duree"><option value="semaine">La semaine affichée</option><option value="mois">Les 4 prochaines semaines</option><option value="annee">Jusqu’à la fin de l’année</option></select><button class="b sec" id="ac-ics">Télécharger (.ics)</button></div></div>`;
   };
@@ -254,6 +257,7 @@
     document.querySelectorAll('[data-ac-haut]').forEach(x => x.onclick = () => deplacer(x.dataset.acHaut, -1));
     document.querySelectorAll('[data-ac-bas]').forEach(x => x.onclick = () => deplacer(x.dataset.acBas, 1));
     const ok = $('#ac-pense-ok'); if (ok) ok.onclick = async () => { A.reg.pense = $('#ac-pense').value.slice(0, 3000); const r = await sauver_reglages(); if (r) dire('ok', 'Pense-bête enregistré.'); refaire(); };
+    const raz = $('#ac-raz'); if (raz) raz.onclick = () => maj(DEFAUT.map(id => ({ id, on: true })));
     const ics = $('#ac-ics'); if (ics) ics.onclick = () => exporterIcs($('#ac-ics-duree').value);
   }
 
