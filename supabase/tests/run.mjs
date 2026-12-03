@@ -50,6 +50,7 @@ await db.exec(readFileSync(new URL('../migrations/0028_cahier_ressources_qcm.sql
 await db.exec(readFileSync(new URL('../migrations/0029_resultats_orientation_stage_rencontres.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0030_annuaires_notifications_accessibilite.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0031_corrections_mineures.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0032_apparence.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -2441,6 +2442,16 @@ await test('étape 14 — accessibilité : taille, contraste, police adaptée, l
   await db.exec(`update reglages_utilisateur set accessibilite = null`);
   return ok.ok && bad.every(r => !r.ok) && lect.prof === 1 && lect.prof2 === 0 && lect.dir === 0 && lect.eleve === 0 && maj.ok && maj.res.rows[0].accessibilite.taille === 150 && vide.ok
     || JSON.stringify([ok.err, bad.map(r => r.ok), lect, maj.err, vide.err]); });
+await test('0032 — apparence : thème et police dans la liste fixe seulement ; strictement personnel', async () => {
+  const up = a => `insert into reglages_utilisateur(accessibilite) values ('${a}'::jsonb) on conflict (user_id) do update set accessibilite = excluded.accessibilite returning user_id`;
+  const ok = await as('prof', up('{"taille": 110, "theme": "nuit", "typo": "lisible", "langue": "fr"}'));
+  const tous = []; for (const th of ['luqman', 'nuit', 'prune', 'ardoise', 'prairie']) tous.push(await as('prof', up(`{"theme": "${th}"}`)));
+  const tousTy = []; for (const ty of ['systeme', 'classique', 'lisible', 'arrondie']) tousTy.push(await as('prof', up(`{"typo": "${ty}"}`)));
+  const bad = []; for (const a of ['{"theme": "rose"}', '{"theme": 3}', '{"typo": "comic"}', '{"typo": true}', '{"police": "x"}']) bad.push(await as('prof2', up(a)));
+  const autre = await nbLignes('prof2', 'select 1 from reglages_utilisateur where accessibilite is not null');
+  await db.exec(`update reglages_utilisateur set accessibilite = null`);
+  return ok.ok && tous.every(r => r.ok) && tousTy.every(r => r.ok) && bad.every(r => !r.ok) && autre === 0
+    || JSON.stringify([ok.err, tous.map(r => r.ok), tousTy.map(r => r.ok), bad.map(r => r.ok), autre]); });
 await test('étape 14 — annuaire de l’équipe : personnel seulement, matières, classes et professeur principal ; ni élèves ni gestionnaire', async () => {
   const a = await as('vs2', `select annuaire_equipe() e`), b = await as('prof', `select annuaire_equipe() e`);
   const refus = []; for (const u of ['eleve', 'anon']) refus.push(await as(u, `select annuaire_equipe() e`));

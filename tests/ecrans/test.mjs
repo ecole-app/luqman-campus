@@ -1140,12 +1140,16 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   await clic('[data-r-delier]'); await w(300);
   ok('responsables : lien retiré après confirmation', await page.evaluate(() => __DB.eleve_responsables.length === 1));
   await onglet('preferences');
-  ok('préférences : accessibilité et notifications présentes', /Accessibilité/.test(await texte()) && /droit à la déconnexion/.test(await texte()) && /pas encore de notifications/.test(await texte()), await texte());
+  ok('préférences : apparence, confort de lecture et notifications présents', /Apparence et confort de lecture/.test(await texte()) && /Couleurs/.test(await texte()) && /Très lisible/.test(await texte()) && /droit à la déconnexion/.test(await texte()) && /pas encore de notifications/.test(await texte()), await texte());
   await rens('#p-taille', '130'); await page.$eval('#p-contraste', e => { e.checked = true; }); await page.$eval('#p-dys', e => { e.checked = true; }); await clic('#p-ok'); await w(400);
-  ok('préférences : taille, contraste et police adaptée appliqués à toute l’appli', await page.evaluate(() => document.documentElement.style.fontSize === '130%' && document.documentElement.classList.contains('lc-contraste') && document.documentElement.classList.contains('lc-dys')
+  ok('préférences : taille, contraste et police adaptée appliqués à toute l’appli', await page.evaluate(() => document.documentElement.style.zoom === '1.3' && document.documentElement.classList.contains('lc-contraste') && document.documentElement.classList.contains('lc-dys')
     && __DB.reglages_utilisateur.some(r => r.accessibilite && r.accessibilite.taille === 130) && JSON.parse(localStorage.getItem('lc_accessibilite')).taille === 130));
+  await clic('[data-p-theme="nuit"]'); await clic('[data-p-typo="lisible"]');
+  ok('préférences : choisir un thème et une police change l’appli tout de suite', await page.evaluate(() => document.documentElement.dataset.theme === 'nuit' && document.documentElement.dataset.typo === 'lisible' && getComputedStyle(document.documentElement).getPropertyValue('--vert').trim() === '#14213D'));
+  await clic('#p-ok'); await w(400);
+  ok('préférences : thème et police enregistrés sur le compte', await page.evaluate(() => __DB.reglages_utilisateur.some(r => r.accessibilite && r.accessibilite.theme === 'nuit' && r.accessibilite.typo === 'lisible') && JSON.parse(localStorage.getItem('lc_accessibilite')).theme === 'nuit'));
   await clic('#p-raz'); await w(400);
-  ok('préférences : rétablir les valeurs par défaut', await page.evaluate(() => document.documentElement.style.fontSize === '' && !document.documentElement.classList.contains('lc-contraste')));
+  ok('préférences : rétablir les valeurs par défaut', await page.evaluate(() => document.documentElement.style.zoom === '' && !document.documentElement.classList.contains('lc-contraste') && !document.documentElement.hasAttribute('data-theme') && !document.documentElement.hasAttribute('data-typo')));
   await page.$eval('#p-n-actives', e => { e.checked = false; }); await rens('#p-n-debut', '20:00'); await rens('#p-n-fin', '06:30'); await page.$eval('[data-p-jour="3"]', e => { e.checked = true; }); await clic('#p-n-ok'); await w(400);
   ok('préférences : plage de repos et jours enregistrés', await page.evaluate(() => { const r = __DB.reglages_notifications[0]; return r && r.actives === false && r.plage_debut === '20:00' && r.plage_fin === '06:30' && r.jours_repos.includes(3) && r.jours_repos.includes(6); }), await texte());
   await clic('#p-accueil'); await w(500);
