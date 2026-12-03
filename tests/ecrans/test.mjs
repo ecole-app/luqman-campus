@@ -37,6 +37,10 @@ await w(500);
 const onglets = await page.$$eval('#nav button', b => b.map(x => x.dataset.k));
 ok('tous les onglets sont là', ['accueil', 'appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'agenda', 'planning', 'remplacements', 'services', 'pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
 
+ok('menu : les onglets sont regroupés en rubriques, une seule rangée d’onglets visible', await page.evaluate(() => document.querySelectorAll('#nav .rub').length >= 5 && document.querySelectorAll('#nav .nt button:not([hidden])').length <= 9));
+await page.evaluate(() => document.querySelector('#nav .rub[data-g="4"]').click()); await w(400);
+ok('menu : choisir « Pédagogie » ouvre son premier onglet et affiche ses onglets', await page.evaluate(() => { const v = [...document.querySelectorAll('#nav .nt button:not([hidden])')].map(b => b.dataset.k); return v.includes('qcm') && v.includes('visas') && document.querySelector('#nav .rub.on').dataset.g === '4' && !v.includes('appel'); }));
+await onglet('accueil');
 ok('accueil : c’est la première page', /Emploi du temps/.test(await texte()) && /Cahiers de textes à remplir/.test(await texte()), await texte());
 await onglet('appel'); await w(300);
 

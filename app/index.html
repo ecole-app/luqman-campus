@@ -21,7 +21,14 @@
   header h1 { font-family:'Playfair Display',serif; font-size:20px; margin:0; font-weight:700; }
   header small { display:block; color:#cfe3df; font-size:12px; }
   .bandeau { background:#fff4d6; color:#6a4e00; border-bottom:2px solid var(--or); padding:8px 16px; font-size:13px; }
-  nav { display:flex; gap:4px; padding:10px 12px 0; overflow-x:auto; background:var(--sable); position:sticky; top:0; z-index:5; border-bottom:1px solid var(--filet); }
+  nav { display:block; padding:8px 12px 0; background:var(--sable); position:sticky; top:0; z-index:5; border-bottom:1px solid var(--filet); }
+  nav[hidden] { display:none; }
+  nav .ng, nav .nt { display:flex; gap:4px; overflow-x:auto; }
+  nav .ng { padding-bottom:6px; } nav .nt { border-top:1px solid var(--filet); }
+  nav .rub { padding:6px 12px; border-radius:999px; font-size:13.5px; font-weight:600; color:var(--doux); cursor:pointer; white-space:nowrap; border:1px solid transparent; }
+  nav .rub.on { background:var(--vert); color:#fff; }
+  nav .rub:not(.on):hover { border-color:var(--filet); background:#fff; }
+  nav button[hidden] { display:none; }
   nav button { border:0; background:transparent; padding:10px 14px; font:inherit; font-weight:500; color:var(--doux); border-bottom:3px solid transparent; cursor:pointer; white-space:nowrap; }
   nav button.on { color:var(--vert); border-bottom-color:var(--or); font-weight:700; }
   main { max-width:1000px; margin:0 auto; padding:16px 12px 60px; }
@@ -115,9 +122,21 @@ const nomMatiere = id => (S.matieres.find(m => m.id === id) || {}).nom || '—';
 const msg = () => S.message ? `<div class="msg ${S.message.t}">${esc(S.message.m)}</div>` : '';
 const dire = (t, m) => { S.message = { t, m }; };
 
+// Menu en deux rangées : les rubriques en haut, les onglets de la rubrique ouverte dessous.
+const RUBRIQUES = [['Accueil', ['accueil', 'agenda', 'planning']],
+  ['Vie scolaire', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'remplacements']],
+  ['Élèves et classes', ['eleves', 'classes', 'groupes', 'calendrier', 'edt']],
+  ['Notes et bulletins', ['notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'recap']],
+  ['Pédagogie', ['pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'carnet']],
+  ['Administration', ['matieres', 'import', 'export', 'services', 'comptes', 'conservation', 'compte']]];
+const rubriqueDe = k => { const i = RUBRIQUES.findIndex(r => r[1].includes(k)); return i < 0 ? RUBRIQUES.length - 1 : i; };
 function dessinerNav() {
-  $('#nav').innerHTML = ONGLETS.map(([k, l]) => `<button data-k="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('');
+  const cur = rubriqueDe(S.tab), pres = ONGLETS.map(o => rubriqueDe(o[0]));
+  const rub = RUBRIQUES.map((r, i) => pres.includes(i) ? `<span class="rub ${i === cur ? 'on' : ''}" data-g="${i}" role="tab" tabindex="0">${r[0]}</span>` : '').join('');
+  $('#nav').innerHTML = `<div class="ng">${rub}</div><div class="nt">${ONGLETS.map(([k, l], j) => `<button data-k="${k}" class="${S.tab === k ? 'on' : ''}" ${pres[j] === cur ? '' : 'hidden'}>${l}</button>`).join('')}</div>`;
   $('#nav').querySelectorAll('button').forEach(b => b.onclick = () => { S.tab = b.dataset.k; S.message = null; dessiner(); });
+  $('#nav').querySelectorAll('.rub').forEach(r => { const go = () => { const premier = ONGLETS.find(o => rubriqueDe(o[0]) === Number(r.dataset.g)); if (premier) { S.tab = premier[0]; S.message = null; dessiner(); } };
+    r.onclick = go; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
 }
 function dessiner() { dessinerNav(); $('#vue').innerHTML = VUES[S.tab](); LIENS[S.tab] && LIENS[S.tab](); }
 
