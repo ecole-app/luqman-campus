@@ -335,3 +335,6 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 ## 2026-12-03 — Accueil : disposition des cartes
 - Panneau « Personnaliser » : bouton « Rétablir par défaut », grosses touches sur téléphone, message qui explique que le réglage suit le compte (même accueil sur téléphone et ordinateur) ; accès aussi depuis Préférences. Cache `lc-app-v33`. test:ecrans 409.
 - Pas dans l’appli : mesure de la charge de devoirs (durée estimée, poids par jour et par classe) — voir AMELIORATIONS.
+
+## 2026-12-03 — Design Apple
+- Surcouche `app/apple.css` reprise de l’appli de programmation EPS (police système, en-tête et menu translucides, cartes arrondies, champs gris, animations douces, respect des réglages d’accessibilité). Cache `lc-app-v34`. Pas de changement de base.
