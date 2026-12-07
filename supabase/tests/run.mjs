@@ -51,6 +51,7 @@ await db.exec(readFileSync(new URL('../migrations/0029_resultats_orientation_sta
 await db.exec(readFileSync(new URL('../migrations/0030_annuaires_notifications_accessibilite.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0031_corrections_mineures.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0032_apparence.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0033_mode_sombre.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -2453,6 +2454,12 @@ await test('0032 — apparence : thème et police dans la liste fixe seulement ;
   await db.exec(`update reglages_utilisateur set accessibilite = null`);
   return ok.ok && tous.every(r => r.ok) && tousTy.every(r => r.ok) && bad.every(r => !r.ok) && autre === 0
     || JSON.stringify([ok.err, tous.map(r => r.ok), tousTy.map(r => r.ok), bad.map(r => r.ok), autre]); });
+await test('0033 — mode d’affichage : clair, sombre ou automatique seulement', async () => {
+  const up = a => `insert into reglages_utilisateur(accessibilite) values ('${a}'::jsonb) on conflict (user_id) do update set accessibilite = excluded.accessibilite returning user_id`;
+  const bons = []; for (const m of ['clair', 'sombre', 'auto']) bons.push(await as('prof', up(`{"mode": "${m}", "theme": "nuit"}`)));
+  const bad = []; for (const a of ['{"mode": "noir"}', '{"mode": true}', '{"mode": null}']) bad.push(await as('prof', up(a)));
+  await db.exec(`update reglages_utilisateur set accessibilite = null`);
+  return bons.every(r => r.ok) && bad.every(r => !r.ok) || JSON.stringify([bons.map(r => r.err), bad.map(r => r.ok)]); });
 await test('étape 14 — annuaire de l’équipe : personnel seulement, matières, classes et professeur principal ; ni élèves ni gestionnaire', async () => {
   const a = await as('vs2', `select annuaire_equipe() e`), b = await as('prof', `select annuaire_equipe() e`);
   const refus = []; for (const u of ['eleve', 'anon']) refus.push(await as(u, `select annuaire_equipe() e`));

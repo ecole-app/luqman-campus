@@ -1166,8 +1166,17 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   ok('préférences : choisir un thème et une police change l’appli tout de suite', await page.evaluate(() => document.documentElement.dataset.theme === 'nuit' && document.documentElement.dataset.typo === 'lisible' && getComputedStyle(document.documentElement).getPropertyValue('--vert').trim() === '#14213D'));
   await clic('#p-ok'); await w(400);
   ok('préférences : thème et police enregistrés sur le compte', await page.evaluate(() => __DB.reglages_utilisateur.some(r => r.accessibilite && r.accessibilite.theme === 'nuit' && r.accessibilite.typo === 'lisible') && JSON.parse(localStorage.getItem('lc_accessibilite')).theme === 'nuit'));
+  await clic('[data-p-mode="sombre"]');
+  ok('préférences : mode sombre appliqué tout de suite (fond foncé)', await page.evaluate(() => document.documentElement.classList.contains('lc-sombre') && /^rgb\((0, 0, 0|15, 22, 21)\)$/.test(getComputedStyle(document.body).backgroundColor)));
+  await clic('#p-ok'); await w(400);
+  ok('préférences : mode sombre enregistré sur le compte', await page.evaluate(() => __DB.reglages_utilisateur.some(r => r.accessibilite && r.accessibilite.mode === 'sombre') && JSON.parse(localStorage.getItem('lc_accessibilite')).mode === 'sombre'));
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]); await clic('[data-p-mode="auto"]'); await w(200);
+  const autoSombre = await page.evaluate(() => document.documentElement.classList.contains('lc-sombre'));
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]); await w(300);
+  ok('préférences : mode automatique suit le réglage de l’appareil', autoSombre && await page.evaluate(() => !document.documentElement.classList.contains('lc-sombre')));
+  await page.emulateMediaFeatures([]);
   await clic('#p-raz'); await w(400);
-  ok('préférences : rétablir les valeurs par défaut', await page.evaluate(() => document.documentElement.style.zoom === '' && !document.documentElement.classList.contains('lc-contraste') && !document.documentElement.hasAttribute('data-theme') && !document.documentElement.hasAttribute('data-typo')));
+  ok('préférences : rétablir les valeurs par défaut', await page.evaluate(() => document.documentElement.style.zoom === '' && !document.documentElement.classList.contains('lc-contraste') && !document.documentElement.classList.contains('lc-sombre') && !document.documentElement.hasAttribute('data-theme') && !document.documentElement.hasAttribute('data-typo')));
   await page.$eval('#p-n-actives', e => { e.checked = false; }); await rens('#p-n-debut', '20:00'); await rens('#p-n-fin', '06:30'); await page.$eval('[data-p-jour="3"]', e => { e.checked = true; }); await clic('#p-n-ok'); await w(400);
   ok('préférences : plage de repos et jours enregistrés', await page.evaluate(() => { const r = __DB.reglages_notifications[0]; return r && r.actives === false && r.plage_debut === '20:00' && r.plage_fin === '06:30' && r.jours_repos.includes(3) && r.jours_repos.includes(6); }), await texte());
   await clic('#p-accueil'); await w(500);
