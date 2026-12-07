@@ -34,14 +34,21 @@ const onglet = async k => { await clic(`#nav [data-k="${k}"]`); await w(300); };
 
 await page.goto(BASE, { waitUntil: 'networkidle0' });
 await w(500);
-const onglets = await page.$$eval('#nav button', b => b.map(x => x.dataset.k));
+const onglets = await page.$$eval('#nav button[data-k]', b => b.map(x => x.dataset.k));
 ok('tous les onglets sont là', ['accueil', 'appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'eleves', 'classes', 'groupes', 'calendrier', 'notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'edt', 'agenda', 'planning', 'remplacements', 'services', 'pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'resultats', 'stages', 'rencontres', 'trombinoscope', 'responsables', 'preferences', 'recap', 'carnet'].every(k => onglets.includes(k)), onglets.join(','));
 
-ok('menu : les onglets sont regroupés en rubriques, une seule rangée d’onglets visible', await page.evaluate(() => document.querySelectorAll('#nav .rub').length >= 5 && document.querySelectorAll('#nav .nt button:not([hidden])').length <= 9));
-await page.evaluate(() => document.querySelector('#nav .rub[data-g="4"]').click()); await w(400);
-ok('menu : choisir « Pédagogie » ouvre son premier onglet et affiche ses onglets', await page.evaluate(() => { const v = [...document.querySelectorAll('#nav .nt button:not([hidden])')].map(b => b.dataset.k); return v.includes('qcm') && v.includes('visas') && document.querySelector('#nav .rub.on').dataset.g === '4' && !v.includes('appel'); }));
+ok('menu : rangée principale comme la démo (Accueil, Appel, Téléphones, Notes, Appréciations, Emploi du temps, Mon espace…) + « Tout »', await page.evaluate(() => { const m = [...document.querySelectorAll('#nav .ng [data-m]')].map(b => b.textContent); return ['Accueil', 'Appel', 'Téléphones', 'Notes', 'Appréciations', 'Emploi du temps', 'Mon espace', 'Élèves'].every(x => m.includes(x)) && !!document.querySelector('#nav-tout') && document.querySelectorAll('#nav .nt button:not([hidden])').length <= 9; }));
+await page.evaluate(() => document.querySelector('#nav [data-m="pedagogie"]').click()); await w(400);
+ok('menu : « Mon espace » ouvre la pédagogie et affiche les onglets de la rubrique dessous', await page.evaluate(() => { const v = [...document.querySelectorAll('#nav .nt button:not([hidden])')].map(b => b.dataset.k); return S.tab === 'pedagogie' && v.includes('qcm') && v.includes('visas') && document.querySelector('#nav .rub.on').dataset.m === 'pedagogie' && !v.includes('appel'); }));
+await page.evaluate(() => document.querySelector('#nav-tout').click()); await w(300);
+ok('menu : « Tout » ouvre le panneau de tous les écrans, groupés par rubrique', await page.evaluate(() => { const p = document.querySelector('#nav-panneau'); return !p.hidden && p.querySelectorAll('h4').length >= 5 && !!p.querySelector('[data-t="conseil"]'); }));
+await page.evaluate(() => document.querySelector('#nav-panneau [data-t="conseil"]').click()); await w(400);
+ok('menu : choisir dans « Tout » ouvre l’écran, ferme le panneau et allume la rubrique (Notes)', await page.evaluate(() => S.tab === 'conseil' && document.querySelector('#nav-panneau').hidden && document.querySelector('#nav .rub.on').dataset.m === 'notes'));
+await page.evaluate(() => document.querySelector('#nav-tout').click()); await w(200); await page.keyboard.press('Escape'); await w(200);
+ok('menu : Échap ferme le panneau « Tout »', await page.evaluate(() => document.querySelector('#nav-panneau').hidden));
 await onglet('accueil');
 ok('accueil : c’est la première page', /Emploi du temps/.test(await texte()) && /Cahiers de textes à remplir/.test(await texte()), await texte());
+ok('accueil (comme la démo) : « Bonjour », 4 chiffres du jour et raccourcis', await page.evaluate(() => /^Bonjour/.test(document.querySelector('.ac-bonjour').textContent) && document.querySelectorAll('.ac-kpi').length === 4 && /téléphones au coffre/.test(document.querySelector('.ac-kpis').innerText) && document.querySelectorAll('.ac-rac').length >= 4), await texte());
 await onglet('appel'); await w(300);
 
 // --- Appel en ligne ---
@@ -935,7 +942,7 @@ ok('personnaliser : blocs masqués et ordre gardés (sur l’appareil en mode te
 await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
 await page.$eval('[data-ac-haut="agenda"]', b => b.click()); await w(300); await page.$eval('[data-ac-on="edt"]', c => c.click()); await w(300);
 await clic('#ac-raz'); await w(400);
-ok('personnaliser : « Rétablir par défaut » remet tous les blocs dans l’ordre d’origine', await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil; return r.map(b => b.id).join() === 'edt,cahiers,bulletins,remplacements,agenda,pense' && r.every(b => b.on); }));
+ok('personnaliser : « Rétablir par défaut » remet tous les blocs dans l’ordre d’origine', await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil; return r.map(b => b.id).join() === 'chiffres,raccourcis,edt,cahiers,bulletins,remplacements,agenda,pense' && r.every(b => b.on); }));
 await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
 ok('pense-bête enregistré, affiché sans exécuter de code', await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).pense === 'Penser à la sortie VTT <b>vendredi</b>' && document.querySelector('#ac-pense').value.includes('<b>') && !document.querySelector('#ac-pense b')));
 await page.click('#ac-pense', { clickCount: 3 }); await page.keyboard.type('Écrit directement sur le post-it'); await w(1800);

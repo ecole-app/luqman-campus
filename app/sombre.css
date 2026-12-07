@@ -55,6 +55,9 @@ html.lc-sombre .barre-prog, html.lc-sombre .cs-photo, html.lc-sombre .edt-prog, 
 html.lc-sombre .pj, html.lc-sombre .pj-piste, html.lc-sombre .repere { background:#24302D !important; color:var(--texte); }
 html.lc-sombre .edt-grille td.libre { background:#173226 !important; }
 html.lc-sombre .note, html.lc-sombre code, html.lc-sombre .lien-copie { background:#24302D !important; color:var(--texte); }
+html.lc-sombre .ac-kpi b { color:#EEF3F1; } html.lc-sombre .ac-kpi, html.lc-sombre .ac-rac { background:var(--carte) !important; border-color:var(--filet) !important; }
+html.lc-sombre .ac-banniere { background:#35290C !important; color:#F2CE74 !important; }
+html.lc-sombre nav .nav-panneau { background:var(--carte2); }
 html.lc-sombre .ap-verif, html.lc-sombre .pg-trop, html.lc-sombre .pg-charge { color:#F2B66B !important; }
 html.lc-sombre .pg-jauge span { background:#14302D; color:#9FD8CF; } html.lc-sombre .pg-jauge span.trop { background:#35290C; color:#F2CE74; }
 html.lc-sombre .ap-pied { color:var(--doux); }

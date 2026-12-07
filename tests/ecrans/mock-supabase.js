@@ -466,6 +466,14 @@
   Object.assign(RPC, {
     mon_planning({ p_du, p_au }) { if (!p_du || !p_au || p_au < p_du) throw new Error('Période invalide.');
       return DB.cours.filter(c => jourDe(c.debut) >= p_du && jourDe(c.debut) <= p_au).sort((a, b) => a.debut.localeCompare(b.debut)).map(coursVue); },
+    accueil_chiffres() {
+      const jp = iso => new Date(iso).toLocaleDateString('sv', { timeZone: 'Europe/Paris' }), auj = jp(new Date());
+      const duJour = DB.cours.filter(c => !c.annule && jp(c.debut) === auj), ids = new Set(duJour.map(c => c.id));
+      const nb = st => new Set(DB.presences.filter(p => ids.has(p.cours_id) && p.statut === st).map(p => p.eleve_id)).size;
+      const manq = duJour.filter(c => new Date(c.debut) <= Date.now() - 600e3 && !DB.appels.some(a => a.cours_id === c.id && a.valide_a)).sort((a, b) => a.debut.localeCompare(b.debut))
+        .map(c => { const e = DB.enseignements.find(x => x.id === c.enseignement_id) || {}; return { cours_id: c.id, debut: c.debut, fin: c.fin, classe: (DB.classes.find(x => x.id === e.classe_id) || {}).nom || '?', matiere: (DB.matieres.find(x => x.id === e.matiere_id) || {}).nom || '?' }; });
+      return { jour: auj, absents: nb('absent'), retards: nb('retard'), coffre: DB.coffre_telephone.filter(t => t.jour === auj && t.depose_a && !t.restitue_a).length, eleves: DB.eleves.filter(e => !e.deleted_at).length, tous: true, appels_manquants: manq };
+    },
     accueil_donnees() {
       const bulletins = DB.enseignements.slice(0, 2).map(e => { const x = ctx(e.id); const ev = DB.agenda_evenements.find(a => a.type === 'conseil' && a.classe_id === e.classe_id);
         return { enseignement_id: e.id, classe_id: e.classe_id, classe: x.cl.nom, matiere: x.m.nom, groupe: null, statut: 'ouvert', appreciations: 3, attendues: 8, evaluations: DB.evaluations.filter(v => v.enseignement_id === e.id).length, conseil: ev ? ev.debut : null }; });
