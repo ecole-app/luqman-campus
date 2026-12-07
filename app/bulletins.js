@@ -13,6 +13,7 @@
   window.__LC.B = B;
   // Ton des propositions (encourageant, neutre, ferme) et prénom : mémorisés sur cet appareil.
   try { B.ton = ['encourageant', 'neutre', 'ferme'].includes(localStorage.getItem('lc_ton')) ? localStorage.getItem('lc_ton') : 'neutre'; B.prenom = localStorage.getItem('lc_prenom') !== '0'; } catch (e) { B.ton = 'neutre'; B.prenom = true; }
+  B.verif = {};     // mots à vérifier après correction, par élève
   B.trois = null;   // { id, options: [{ ton, libelle, texte }] } : les 3 versions proposées pour un élève
   // Sous-onglets ajoutés par d'autres fichiers (étape 10 : relevé de notes, parcours et engagements, anciens bulletins).
   const EXT = window.LCVS.bulletinsExt = { onglets: [], vues: {}, liens: {}, charger: {}, asub: [], avues: {}, aliens: {}, acharger: {} };
@@ -25,6 +26,7 @@
     .ap-l textarea:disabled { background:#f3f0e8; color:#555; }
     .ap-pied { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:4px; font-size:12px; color:#6b6b6b; }
     .ap-pied .trop { color:#e11d00; font-weight:700; } .ap-pied .ok { color:var(--ok, #2f9e5b); } .ap-pied .att { color:#b45309; } .ap-pied .err { color:#e11d00; }
+    .ap-verif { font-size:12px; color:#b45309; margin-top:4px; } .ap-verif:empty { display:none; }
     .ap-ton { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0 10px; }
     .ap-chip { font:inherit; font-size:13px; font-weight:600; padding:7px 14px; border-radius:999px; border:1.5px solid var(--filet); background:#fff; color:var(--texte); cursor:pointer; min-height:36px; }
     .ap-chip.on { background:var(--sarcelle); border-color:var(--sarcelle); color:#fff; }
@@ -236,6 +238,24 @@
     return `<div class="carte" style="background:#fff;margin-top:6px"><strong class="petit">Historique de cette appréciation</strong>${!h.length ? '<p class="petit">Aucune modification enregistrée.</p>' : h.map(x => `<div class="petit" style="margin-top:6px"><strong>${dt(x.horodatage)}</strong> · ${esc(x.auteur)} · ${x.operation === 'INSERT' ? 'saisie' : x.operation === 'DELETE' ? 'effacée' : 'modifiée'}
       ${x.avant ? `<div style="color:#8a8a8a;text-decoration:line-through">${esc(x.avant)}</div>` : ''}${x.apres ? `<div>${esc(x.apres)}</div>` : ''}</div>`).join('')}</div>`;
   }
+  // Correcteur hors ligne (règles maison + dictionnaire français, dans l'appareil)
+  const verifHtml = id => { const l = B.verif[id]; return l && l.length ? `À vérifier : ${l.map(r => `<strong>${esc(r.mot)}</strong>${r.suggestions.length ? ' (' + r.suggestions.map(esc).join(', ') + ' ?)' : ''}`).join(' · ')}` : ''; };
+  const nomsAIgnorer = () => [...S.eleves, ...((B.data && B.data.eleves) || [])].flatMap(e => [e.prenom, e.nom]).filter(Boolean).flatMap(n => String(n).split(/[\s-]+/));
+  async function corrigerChamp(ta, id) {
+    const avant = ta.value; if (!avant.trim()) { B.verif[id] = []; return { nb: 0, att: 0 }; }
+    let texte = window.LCRegles ? window.LCRegles.corriger(avant) : avant, restants = [], horsDico = false;
+    try { const r = await window.LCCorrecteur.corriger(texte, nomsAIgnorer()); texte = r.texte; restants = r.restants; } catch (e) { horsDico = true; }
+    const a = avant.match(/\S+/g) || [], z = texte.match(/\S+/g) || [], nb = a.length === z.length ? a.filter((w, k) => w !== z[k]).length : Math.max(1, Math.abs(a.length - z.length));
+    B.verif[id] = restants; const v = document.querySelector(`[data-verif="${id}"]`); if (v) v.innerHTML = verifHtml(id);
+    if (texte !== avant) { ta.value = texte; ta.dispatchEvent(new Event('input')); ta.dispatchEvent(new Event('change')); }
+    return { nb: texte === avant ? 0 : nb, att: restants.length, horsDico };
+  }
+  async function corrigerPlusieurs(tas, etat) {
+    if (!tas.length) return; if (etat) etat.textContent = 'Correction en cours… (le dictionnaire se charge la première fois)';
+    let nb = 0, att = 0, hd = false;
+    for (const ta of tas) { const r = await corrigerChamp(ta, ta.dataset.appr || ta.dataset.gen); nb += r.nb; att += r.att; hd = hd || r.horsDico; }
+    if (etat) etat.textContent = (hd ? 'Dictionnaire indisponible : règles de base seulement. ' : '') + (nb ? `${nb} correction${nb > 1 ? 's' : ''} faite${nb > 1 ? 's' : ''}` : 'Rien à corriger') + (att ? `, ${att} mot${att > 1 ? 's' : ''} à vérifier.` : '.');
+  }
   function barreTon() {
     return `<div class="ap-ton" role="group" aria-label="Ton des propositions"><span class="petit">Ton des propositions :</span>
       ${TX().TONS.map(([k, l]) => `<button type="button" class="ap-chip ${B.ton === k ? 'on' : ''}" data-ton="${k}" aria-pressed="${B.ton === k}">${l}</button>`).join('')}
@@ -255,14 +275,15 @@
       return `<div class="ap-l" data-e="${e.id}"><span class="ap-n">${esc(nomEl(e))}<span class="ap-info">${B.nbNotes[e.id] ? B.nbNotes[e.id] + ' note' + (B.nbNotes[e.id] > 1 ? 's' : '') : 'aucune note'}${B.nr[e.id] ? ' · ' + B.nr[e.id] + ' non rendu' + (B.nr[e.id] > 1 ? 's' : '') : ''}</span></span>
         <span>${m != null ? O.pastille(m) : '<span class="note vide">—</span>'} ${evo}</span>
         <div class="ap-txt"><textarea data-appr="${e.id}" data-dictee ${ro ? 'disabled' : ''} maxlength="${B.maxAppr + 50}" placeholder="Acquisitions, progrès, difficultés…">${esc(t)}</textarea>
-          <div class="ap-pied">${compteur(t.length, B.maxAppr)}${ro ? '' : ` <button class="lien" data-prop="${e.id}">💡 Proposer</button> <button class="lien" data-trois="${e.id}">🎚 Les 3 tons</button> <button class="lien" data-ouvphr="${e.id}">📋 Phrases</button>`} <button class="lien" data-histo="${e.id}">🕘 Historique</button><span class="etat"></span></div>${ro ? '' : blocTrois(e.id) + chipsPhrases(e.id)}${blocHisto(e.id)}</div></div>`;
+          <div class="ap-pied">${compteur(t.length, B.maxAppr)}${ro ? '' : ` <button class="lien" data-prop="${e.id}">💡 Proposer</button> <button class="lien" data-trois="${e.id}">🎚 Les 3 tons</button> <button class="lien" data-corr="${e.id}">✓ Corriger</button> <button class="lien" data-ouvphr="${e.id}">📋 Phrases</button>`} <button class="lien" data-histo="${e.id}">🕘 Historique</button><span class="etat"></span></div>${ro ? '' : `<div class="ap-verif" data-verif="${e.id}">${verifHtml(e.id)}</div>` + blocTrois(e.id) + chipsPhrases(e.id)}${blocHisto(e.id)}</div></div>`;
     }).join('');
     return `<div class="carte" style="background:#faf7ef"><h3>Principaux éléments du programme travaillés</h3>
         <textarea id="a-elem" ${ro ? 'disabled' : ''} rows="2" style="width:100%" placeholder="Ex. : course de durée, badminton, sauvetage aquatique… (identique pour toute la classe)">${esc(B.elements)}</textarea>
         <div class="ap-pied">${compteur(B.elements.length, B.maxElem)}<span class="etat" id="a-elem-etat"></span></div></div>
       ${ro ? '' : barreTon()}
       <div class="barre"><span class="petit"><strong>${faits}/${els.length}</strong> appréciations saisies${ro && !monEns() ? ' · lecture seule (matière d’un collègue)' : ''}</span>
-        ${ro ? '' : '<button class="b sec" id="a-prop-tous">💡 Proposer pour les cases vides</button>'}</div>
+        ${ro ? '' : '<button class="b sec" id="a-prop-tous">💡 Proposer pour les cases vides</button> <button class="b sec" id="a-corr-tous">✓ Corriger toutes</button>'}</div>
+      <p class="petit" id="a-corr-etat" role="status"></p>
       <p class="petit">Enregistrement automatique. « Proposer » rédige un brouillon à partir des notes de la période (moyenne, évolution, travaux non rendus) dans le ton choisi, avec une piste de progrès après chaque point négatif ; « Les 3 tons » montre les trois versions : à relire et personnaliser. Aucune donnée n’est envoyée hors de l’appli.</p>
       <div id="a-lignes">${lignes}</div>`;
   }
@@ -281,9 +302,9 @@
         <div class="ap-pied">${compteur((el.generale || '').length, B.maxAppr)}
           <label>Mention <select data-mention="${el.id}" ${ro ? 'disabled' : ''}>${opt('', 'Aucune', !el.mention)}${B.mentions.map(m => opt(m, m, el.mention === m)).join('')}</select></label>
           ${prop && prop !== el.mention ? `<span>Proposée : <strong>${esc(prop)}</strong>${ro ? '' : ` <button class="lien" data-appmention="${el.id}" data-m="${esc(prop)}">appliquer</button>`}</span>` : ''}
-          ${ro ? '' : `<button class="lien" data-propg="${el.id}">💡 Proposer</button> <button class="lien" data-troisg="${el.id}">🎚 Les 3 tons</button>`}<span class="etat"></span></div>${ro ? '' : blocTrois(el.id)}</div>`;
+          ${ro ? '' : `<button class="lien" data-propg="${el.id}">💡 Proposer</button> <button class="lien" data-troisg="${el.id}">🎚 Les 3 tons</button> <button class="lien" data-corr="${el.id}">✓ Corriger</button>`}<span class="etat"></span></div>${ro ? '' : `<div class="ap-verif" data-verif="${el.id}">${verifHtml(el.id)}</div>` + blocTrois(el.id)}</div>`;
     }).join('');
-    return `${ro ? '' : barreTon()}<p class="petit">La mention proposée découle des seuils réglés (Bulletins › Réglages). La décision finale revient au conseil de classe.</p>${lignes || '<p class="doux">Aucun élève.</p>'}`;
+    return `${ro ? '' : barreTon() + '<div class="barre"><button class="b sec" id="a-corr-tous">✓ Corriger toutes</button><span class="petit" id="a-corr-etat" role="status"></span></div>'}<p class="petit">La mention proposée découle des seuils réglés (Bulletins › Réglages). La décision finale revient au conseil de classe.</p>${lignes || '<p class="doux">Aucun élève.</p>'}`;
   }
   function vuePhrases() {
     const cats = [...new Set(B.phrases.map(p => p.categorie))].sort((a, b) => a.localeCompare(b, 'fr'));
@@ -370,6 +391,10 @@
       const o = B.trois.options[Number(b.dataset.choix)], id = b.dataset.pour3, ta = $(`[data-appr="${id}"]`) || $(`[data-gen="${id}"]`); if (!ta || !o) return;
       ta.value = ta.value.trim() ? ta.value.trim() + ' ' + o.texte : o.texte; B.trois = null; const bloc = b.closest('.ap-trois'); if (bloc) bloc.remove(); ta.dispatchEvent(new Event('input')); ta.dispatchEvent(new Event('change')); });
     document.querySelectorAll('[data-fermer3]').forEach(b => b.onclick = () => { B.trois = null; refaire(); });
+    document.querySelectorAll('[data-corr]').forEach(b => b.onclick = async () => {
+      const id = b.dataset.corr, ta = $(`[data-appr="${id}"]`) || $(`[data-gen="${id}"]`); if (!ta) return;
+      await corrigerPlusieurs([ta], $('#a-corr-etat')); });
+    const ct = $('#a-corr-tous'); if (ct) ct.onclick = () => corrigerPlusieurs([...document.querySelectorAll('textarea[data-appr]:not([disabled]), textarea[data-gen]:not([disabled])')].filter(t => t.value.trim()), $('#a-corr-etat'));
     if (B.sub === 'generale') {
       document.querySelectorAll('[data-gen]').forEach(ta => {
         const etat = ta.nextElementSibling.querySelector('.etat'); let minuteur;

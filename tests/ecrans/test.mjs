@@ -320,6 +320,14 @@ ok('choisir une version (ferme) l’ajoute au texte et l’enregistre', await pa
 await page.$eval('[data-ton="ferme"]', b => b.click()); await w(300);
 ok('le ton choisi est mémorisé', await page.evaluate(() => localStorage.getItem('lc_ton') === 'ferme' && document.querySelector('[data-ton="ferme"]').getAttribute('aria-pressed') === 'true'));
 await page.$eval('[data-ton="neutre"]', b => b.click()); await w(300);
+await page.$eval(`[data-appr="${ctx4.top}"]`, t => { t.value = 'une participations appréciée ,bon trimaistre et une atitude sérieuse'; t.dispatchEvent(new Event('input')); });
+await page.$eval(`[data-corr="${ctx4.top}"]`, b => b.click());
+await page.waitForFunction(() => /correction|Rien à corriger|indisponible/.test(document.querySelector('#a-corr-etat')?.textContent || ''), { timeout: 20000 }).catch(() => {}); await w(1800);
+ok('✓ Corriger (appli réelle) : fautes, accords et ponctuation corrigés puis enregistrés', await page.evaluate(id => { const a = __DB.appreciations.find(x => x.eleve_id === id).texte; return /^Une participation appréciée, bon trimestre/.test(a) && (/attitude/.test(a) || /atitude/.test(document.querySelector(`[data-verif="${id}"]`).textContent)) && /correction/.test(document.querySelector('#a-corr-etat').textContent); }, ctx4.top), await page.evaluate(id => __DB.appreciations.find(x => x.eleve_id === id).texte + ' | ' + document.querySelector('#a-corr-etat').textContent, ctx4.top));
+await page.$eval(`[data-appr="${ctx4.top}"]`, t => { t.value = 'Très bon travail, participation active. Bon élève, zorglubique.'; t.dispatchEvent(new Event('input')); });
+await page.$eval(`[data-corr="${ctx4.top}"]`, b => b.click()); await w(2500);
+ok('✓ Corriger : mot inconnu signalé « À vérifier » sans être modifié', await page.evaluate(id => /zorglubique/.test(document.querySelector(`[data-verif="${id}"]`).textContent) && /zorglubique/.test(document.querySelector(`[data-appr="${id}"]`).value), ctx4.top));
+await page.$eval(`[data-appr="${ctx4.top}"]`, t => { t.value = 'Très bon travail, participation active.'; t.dispatchEvent(new Event('change')); }); await w(800);
 await clic('#a-prop-tous'); await w(600);
 ok('💡 Proposer pour les cases vides : toutes les lignes reçoivent un brouillon', await page.evaluate(n => __DB.appreciations.length === n && /brouillons? d’appréciation proposés?/.test(document.querySelector('#vue').innerText), ctx4.nb));
 await page.$eval('#a-elem', ta => { ta.value = 'Course de durée ; badminton'; ta.dispatchEvent(new Event('change')); }); await w(400);

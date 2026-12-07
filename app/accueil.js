@@ -179,7 +179,7 @@
     return `<div class="carte ac-bloc"><h2>Emploi du temps <small>${A.d && A.d.semaine && A.semaine === lundiDe(auj()) ? 'Semaine ' + esc(A.d.semaine) : ''}</small></h2>
       <div class="barre"><button class="b sec ac-mini" id="ac-prec">‹ Précédente</button><strong>Semaine du ${jjmmaa(A.semaine)}</strong><button class="b sec ac-mini" id="ac-suiv">Suivante ›</button>
         ${A.semaine !== lundiDe(auj()) ? '<button class="b sec ac-mini" id="ac-cette">Cette semaine</button>' : ''}</div>
-      ${A.plan.length || A.fer.length || A.evts.length ? `<div class="ac-jours">${jours}</div>` : '<p class="doux">Aucun cours cette semaine.</p>'}</div>`;
+      ${A.plan.length ? '' : '<p class="doux">Aucun cours cette semaine.</p>'}${A.plan.length || A.fer.length || A.evts.length ? `<div class="ac-jours">${jours}</div>` : ''}</div>`;
   };
   const blocCahiers = () => {
     const c = A.d.cahiers || { total: 0, liste: [] };
