@@ -53,6 +53,7 @@ await db.exec(readFileSync(new URL('../migrations/0031_corrections_mineures.sql'
 await db.exec(readFileSync(new URL('../migrations/0032_apparence.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0033_mode_sombre.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0034_charge_devoirs.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0035_accueil_chiffres.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -2472,6 +2473,17 @@ await test('0033 — mode d’affichage : clair, sombre ou automatique seulement
   const bad = []; for (const a of ['{"mode": "noir"}', '{"mode": true}', '{"mode": null}']) bad.push(await as('prof', up(a)));
   await db.exec(`update reglages_utilisateur set accessibilite = null`);
   return bons.every(r => r.ok) && bad.every(r => !r.ok) || JSON.stringify([bons.map(r => r.err), bad.map(r => r.ok)]); });
+await test('0035 — accueil : chiffres du jour (nombres seulement) ; appels manquants : les miens pour un professeur, tous pour la vie scolaire ; pas un élève', async () => {
+  const c = (await db.query(`insert into cours(enseignement_id, debut, fin) values ('${ensEps}', now() - interval '30 minutes', now() + interval '25 minutes') returning id`)).rows[0].id;
+  const el = (await un(`select id from eleves where deleted_at is null and classe_id = '${cl5}' limit 1`)).id;
+  await db.exec(`insert into presences(cours_id, eleve_id, statut) values ('${c}', '${el}', 'absent')`);
+  const p = await as('prof', `select accueil_chiffres() d`), p2 = await as('prof2', `select accueil_chiffres() d`), v = await as('vs', `select accueil_chiffres() d`), e = await as('eleve', `select accueil_chiffres() d`);
+  const dp = p.res?.rows?.[0]?.d || {}, dp2 = p2.res?.rows?.[0]?.d || {}, dv = v.res?.rows?.[0]?.d || {};
+  await db.exec(`delete from presences where cours_id = '${c}'; delete from cours where id = '${c}'`);
+  const voit = d => (d.appels_manquants || []).some(x => x.cours_id === c);
+  return p.ok && dp.absents >= 1 && typeof dp.retards === 'number' && typeof dp.coffre === 'number' && dp.eleves >= 2 && voit(dp) && !dp.tous
+    && p2.ok && !voit(dp2) && v.ok && dv.tous && voit(dv) && !e.ok && !JSON.stringify(dp).includes('nom')
+    || JSON.stringify([p.err, dp, voit(dp2), dv.tous, voit(dv), e.ok]); });
 await test('étape 14 — annuaire de l’équipe : personnel seulement, matières, classes et professeur principal ; ni élèves ni gestionnaire', async () => {
   const a = await as('vs2', `select annuaire_equipe() e`), b = await as('prof', `select annuaire_equipe() e`);
   const refus = []; for (const u of ['eleve', 'anon']) refus.push(await as(u, `select annuaire_equipe() e`));

@@ -383,3 +383,10 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Cahier de textes : « Durée estimée » ; en choisissant la date ou la durée, la charge du jour pour la classe s'affiche (autres devoirs, évaluations, total, repère).
 - Devoirs de la semaine : durée de chaque devoir, jauge par jour, alerte au-delà du repère. Point 91 ajouté pour le directeur.
 - Cache SW v43. Tests base 391/391, écrans 424/424.
+
+## 2026-12-07 — Visuel final comme la démo
+- Menu : rangée principale (Accueil, Appel, Téléphones, Vie scolaire, Notes, Appréciations, Emploi du temps, Mon espace, Élèves, Administration) selon les droits, « Tout ▾ » toujours visible (panneau de tous les écrans par rubrique, Échap ou clic dehors pour fermer). Sous la rangée : les autres onglets de la rubrique en cours, seulement s'il y en a plusieurs.
+- Accueil : « Bonjour, prénom », date et période, bannière des appels manquants, 4 chiffres du jour (absents, retards, téléphones au coffre, appels à faire), raccourcis en cartes. Les deux nouveaux blocs sont personnalisables et placés en haut même si l'ordre avait déjà été changé.
+- Migration `0035_accueil_chiffres.sql` (nombres seulement, personnel ; appels manquants : les miens, ou tous pour vie scolaire et direction).
+- Cache SW v44. Tests base 392/392, écrans 428/428.
+- À installer sur le projet Supabase de test : 0033, 0034, 0035 (navigateur du PC non connecté pendant la session).

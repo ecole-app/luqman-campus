@@ -86,4 +86,23 @@ html[data-typo="systeme"] body, html[data-typo="systeme"] body * { font-family: 
 html[data-typo="lisible"] body, html[data-typo="lisible"] body * { font-family: 'Atkinson Hyperlegible', system-ui, sans-serif !important; }
 html[data-typo="arrondie"] body, html[data-typo="arrondie"] body * { font-family: 'Nunito', system-ui, sans-serif !important; }
 html.lc-dys body, html.lc-dys body * { font-family: Verdana, Tahoma, sans-serif !important; }
+
+/* Menu final : rangée principale, onglets de la rubrique dessous (si plusieurs), panneau « Tout » */
+nav .nt[data-seul] { display: none; }
+nav .nt button { font-size: 13.5px; padding: 9px 12px; }
+nav .ng { display: flex; overflow: visible; align-items: stretch; }
+nav .ng-l { display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -ms-overflow-style: none; }
+nav .ng-l::-webkit-scrollbar { display: none; }
+nav .ng-l .rub { padding: 12px 11px; font-size: 14.5px; flex: 0 0 auto; }
+nav .nav-plus { flex: 0 0 auto; margin-left: 4px; padding: 12px 12px; color: var(--or) !important; box-shadow: -14px 0 14px -10px var(--vert); }
+nav .nav-plus.ouvert { border-bottom-color: var(--or); }
+nav .nav-panneau { position: absolute; left: max(2.5vw, 8px); right: max(2.5vw, 8px); top: 100%; z-index: 20; background: var(--carte, #fff); color: var(--texte);
+  border: 1px solid var(--filet); border-radius: 16px; box-shadow: var(--ombre-md); padding: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px;
+  max-height: min(70vh, 560px); overflow: auto; }
+nav .nav-panneau[hidden] { display: none; }
+nav .nav-panneau h4 { margin: 0 0 6px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--doux); }
+nav .nav-panneau button { display: block; width: 100%; text-align: left; border: 0; border-radius: 8px; background: transparent; color: var(--texte); padding: 7px 10px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; border-bottom: 0; }
+nav .nav-panneau button:hover { background: color-mix(in srgb, var(--sarcelle) 10%, transparent); }
+nav .nav-panneau button.on { background: color-mix(in srgb, var(--sarcelle) 16%, transparent); font-weight: 700; color: var(--texte); }
+nav { position: sticky; }
 }

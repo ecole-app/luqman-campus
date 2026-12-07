@@ -124,7 +124,8 @@ const nomMatiere = id => (S.matieres.find(m => m.id === id) || {}).nom || '—';
 const msg = () => S.message ? `<div class="msg ${S.message.t}">${esc(S.message.m)}</div>` : '';
 const dire = (t, m) => { S.message = { t, m }; };
 
-// Menu en deux rangées : les rubriques en haut, les onglets de la rubrique ouverte dessous.
+// Menu (visuel final, comme la démo) : une rangée principale avec les écrans les plus utilisés, puis « Tout » pour le reste.
+// Sous la rangée principale, les autres onglets de la même rubrique (ex. Notes → Compétences, Bulletins, Conseil…).
 const RUBRIQUES = [['Accueil', ['accueil', 'agenda', 'planning']],
   ['Vie scolaire', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'remplacements', 'rencontres']],
   ['Élèves et classes', ['eleves', 'classes', 'resultats', 'stages', 'groupes', 'trombinoscope', 'responsables', 'calendrier', 'edt']],
@@ -132,14 +133,36 @@ const RUBRIQUES = [['Accueil', ['accueil', 'agenda', 'planning']],
   ['Pédagogie', ['pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'carnet']],
   ['Administration', ['matieres', 'import', 'export', 'services', 'comptes', 'conservation', 'preferences', 'compte']]];
 const rubriqueDe = k => { const i = RUBRIQUES.findIndex(r => r[1].includes(k)); return i < 0 ? RUBRIQUES.length - 1 : i; };
-function dessinerNav() {
-  const cur = rubriqueDe(S.tab), pres = ONGLETS.map(o => rubriqueDe(o[0]));
-  const rub = RUBRIQUES.map((r, i) => pres.includes(i) ? `<span class="rub ${i === cur ? 'on' : ''}" data-g="${i}" role="tab" tabindex="0">${r[0]}</span>` : '').join('');
-  $('#nav').innerHTML = `<div class="ng">${rub}</div><div class="nt">${ONGLETS.map(([k, l], j) => `<button data-k="${k}" class="${S.tab === k ? 'on' : ''}" ${pres[j] === cur ? '' : 'hidden'}>${l}</button>`).join('')}</div>`;
-  $('#nav').querySelectorAll('button').forEach(b => b.onclick = () => { S.tab = b.dataset.k; S.message = null; dessiner(); });
-  $('#nav').querySelectorAll('.rub').forEach(r => { const go = () => { const premier = ONGLETS.find(o => rubriqueDe(o[0]) === Number(r.dataset.g)); if (premier) { S.tab = premier[0]; S.message = null; dessiner(); } };
-    r.onclick = go; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
+// [clé, libellé, rubrique couverte] : une clé « @n » ouvre le premier onglet disponible de la rubrique n.
+const PRINCIPAUX = [['accueil', 'Accueil', 0], ['appel', 'Appel'], ['tel', 'Téléphones'], ['@1', 'Vie scolaire', 1], ['notes', 'Notes', 3], ['appreciations', 'Appréciations'],
+  ['edt', 'Emploi du temps'], ['pedagogie', 'Mon espace', 4], ['eleves', 'Élèves', 2], ['@5', 'Administration', 5]];
+const NAV = { tout: false };
+function principaux() {
+  const dispo = new Set(ONGLETS.map(o => o[0]));
+  return PRINCIPAUX.filter(([k, , r]) => k[0] === '@' ? ONGLETS.some(o => rubriqueDe(o[0]) === r && !PRINCIPAUX.some(p => p[0] === o[0])) : dispo.has(k));
 }
+function principalActif(tab) {
+  const l = principaux(); if (l.some(p => p[0] === tab)) return tab;
+  const r = rubriqueDe(tab), p = l.find(x => x[2] === r) || l.find(x => x[0][0] !== '@' && rubriqueDe(x[0]) === r);
+  return p ? p[0] : null;
+}
+function dessinerNav() {
+  const actif = principalActif(S.tab), cur = rubriqueDe(S.tab), pres = ONGLETS.map(o => rubriqueDe(o[0]));
+  const freres = ONGLETS.filter((o, j) => pres[j] === cur);
+  const lp = principaux().map(([k, l]) => `<button class="rub ${k === actif ? 'on' : ''}" data-m="${k}" ${k === actif ? 'aria-current="page"' : ''}>${l}</button>`).join('');
+  const tout = RUBRIQUES.map((r, i) => { const l = ONGLETS.filter(o => rubriqueDe(o[0]) === i); return l.length ? `<div><h4>${r[0]}</h4>${l.map(([k, t]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''; }).join('');
+  $('#nav').innerHTML = `<div class="ng"><div class="ng-l">${lp}</div><button class="rub nav-plus ${NAV.tout ? 'ouvert' : ''}" id="nav-tout" aria-expanded="${NAV.tout}" aria-controls="nav-panneau">Tout ▾</button></div>
+    <div class="nt" ${freres.length > 1 ? '' : 'data-seul="1"'}>${ONGLETS.map(([k, l], j) => `<button data-k="${k}" class="${S.tab === k ? 'on' : ''}" ${pres[j] === cur && freres.length > 1 ? '' : 'hidden'}>${l}</button>`).join('')}</div>
+    <div class="nav-panneau" id="nav-panneau" ${NAV.tout ? '' : 'hidden'}>${tout}</div>`;
+  const aller = k => { S.tab = k; S.message = null; NAV.tout = false; dessiner(); };
+  $('#nav').querySelectorAll('[data-k], [data-t]').forEach(b => b.onclick = () => aller(b.dataset.k || b.dataset.t));
+  $('#nav').querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const k = b.dataset.m;
+    if (k[0] !== '@') return aller(k);
+    const r = Number(k.slice(1)), premier = ONGLETS.find(o => rubriqueDe(o[0]) === r && !PRINCIPAUX.some(p => p[0] === o[0])); if (premier) aller(premier[0]); });
+  $('#nav-tout').onclick = () => { NAV.tout = !NAV.tout; dessinerNav(); if (NAV.tout) { const p = $('#nav-panneau button'); if (p) p.focus(); } };
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && NAV.tout) { NAV.tout = false; dessinerNav(); const b = $('#nav-tout'); if (b) b.focus(); } });
+document.addEventListener('click', e => { if (NAV.tout && e.target.isConnected && !e.target.closest('#nav')) { NAV.tout = false; dessinerNav(); } });
 function dessiner() { dessinerNav(); $('#vue').innerHTML = VUES[S.tab](); LIENS[S.tab] && LIENS[S.tab](); }
 
 // ---------- Élèves ----------

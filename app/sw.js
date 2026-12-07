@@ -1,7 +1,7 @@
 // Luqmân Campus — service worker : l'appli s'ouvre même sans réseau.
 // Les fichiers de l'appli sont pris sur le réseau en priorité (mises à jour immédiates), sinon dans le cache.
 // Les données (Supabase) ne passent jamais par ce cache : l'appli gère elle-même sa copie hors ligne.
-const CACHE = 'lc-app-v43';
+const CACHE = 'lc-app-v44';
 const FICHIERS = ['./', './index.html', './config.js', './vie-scolaire.js', './vie-scolaire-2.js', './vie-scolaire-3.js', './notes.js', './appr-textes.js', '../correcteur/regles.js', '../correcteur/correcteur.js', '../correcteur/worker.js', '../correcteur/nspell.min.js', '../correcteur/coeur.js', './bulletins.js', './notes-bulletins.js', './conseil.js', './edt.js', './edt-solveur.js', './pedagogie.js', './accueil.js', './pedagogie-2.js', './suivi-eleves.js', './annuaires.js', './connexion.js', './manifest.webmanifest', './icon.svg', './icon-192.png',
   './vendor/supabase-2.119.2.js', './fonts/polices.css', './apple.css', './sombre.css',
   './fonts/dm-sans-latin-400-normal.woff2', './fonts/dm-sans-latin-500-normal.woff2', './fonts/dm-sans-latin-700-normal.woff2', './fonts/atkinson-hyperlegible-latin-400-normal.woff2', './fonts/atkinson-hyperlegible-latin-700-normal.woff2', './fonts/atkinson-hyperlegible-latin-ext-400-normal.woff2', './fonts/atkinson-hyperlegible-latin-ext-700-normal.woff2', './fonts/nunito-latin-400-normal.woff2', './fonts/nunito-latin-600-normal.woff2', './fonts/nunito-latin-700-normal.woff2', './fonts/nunito-latin-ext-400-normal.woff2', './fonts/nunito-latin-ext-600-normal.woff2', './fonts/nunito-latin-ext-700-normal.woff2', './fonts/playfair-display-latin-600-normal.woff2', './fonts/playfair-display-latin-700-normal.woff2'];

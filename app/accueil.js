@@ -29,6 +29,15 @@
     .ac-case b { display:block; font-size:11px; } .ac-case i { display:block; font-style:normal; background:#e8e3f6; color:#3a2f6b; border-radius:4px; margin-top:1px; padding:0 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .ac-case i.f { background:#fff4d6; color:#6a4e00; }
     .ac-sem { border:1px solid var(--filet); border-radius:10px; margin-bottom:8px; background:#fff; } .ac-sem > summary { cursor:pointer; padding:8px 10px; font-weight:700; font-size:14px; color:var(--vert); }
     .ac-sem .ac-jours { padding:0 10px 10px; } .ac-p { font-size:12px; padding:2px 0; border-bottom:1px dotted var(--filet); } .ac-p.annule { text-decoration:line-through; opacity:.6; }
+    .ac-bonjour { font-size:clamp(26px, 4vw, 34px) !important; margin:0 0 2px !important; } .ac-date { margin:0 0 10px; font-size:14px !important; }
+    .ac-banniere { background:#fff4d6; color:#6a4e00; border-left:4px solid var(--or); border-radius:12px; padding:10px 14px; margin:0 0 14px; font-size:14px; }
+    .ac-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin:0 0 14px; }
+    .ac-kpi { font:inherit; text-align:left; background:var(--carte, #fff); border:1px solid var(--filet); border-radius:16px; padding:16px 18px; cursor:pointer; color:var(--texte); display:flex; flex-direction:column; gap:4px; }
+    .ac-kpi:disabled { cursor:default; } .ac-kpi:not(:disabled):hover { border-color:var(--sarcelle); }
+    .ac-kpi b { font-family:'Playfair Display', Georgia, serif !important; font-size:34px; line-height:1; color:var(--vert); } .ac-kpi b small { font-size:16px; color:var(--doux); font-family:inherit !important; } .ac-kpi span { font-size:13px; color:var(--doux); }
+    .ac-raccourcis { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin:0 0 14px; }
+    .ac-rac { font:inherit; text-align:left; background:var(--carte, #fff); border:1px solid var(--filet); border-radius:16px; padding:14px 16px; cursor:pointer; color:var(--texte); display:flex; flex-direction:column; gap:4px; min-height:44px; }
+    .ac-rac:hover { border-color:var(--sarcelle); } .ac-rac b { font-size:15px; } .ac-rac span { font-size:12.5px; color:var(--doux); }
     .ac-prop { background:#faf7ef; border:1px solid var(--filet); border-radius:10px; padding:10px; margin:6px 0 10px; }
   `;
   document.head.appendChild(css);
@@ -67,7 +76,8 @@
     A.cpe = !b.error && !!(b.data && (b.data.cpe || b.data.admin));
   }
   const CLE_REG = 'lc_reglages_accueil';
-  const DEFAUT = ['edt', 'cahiers', 'bulletins', 'remplacements', 'agenda', 'pense'];
+  const DEFAUT = ['chiffres', 'raccourcis', 'edt', 'cahiers', 'bulletins', 'remplacements', 'agenda', 'pense'];
+  const EN_TETE = ['chiffres', 'raccourcis'];   // ajoutés après coup : placés en haut même si l'ordre a déjà été personnalisé
   async function charger_reglages() {
     if (A.reg && !A.regSecours) return;
     A.regSecours = false;
@@ -90,7 +100,9 @@
   const blocs = () => {
     const vus = new Set(), sortie = [];
     for (const b of Array.isArray(A.reg && A.reg.accueil) ? A.reg.accueil : []) if (b && DEFAUT.includes(b.id) && !vus.has(b.id)) { vus.add(b.id); sortie.push({ id: b.id, on: b.on !== false }); }
-    for (const id of DEFAUT) if (!vus.has(id)) sortie.push({ id, on: true });
+    const manquants = DEFAUT.filter(id => !vus.has(id));
+    sortie.unshift(...manquants.filter(id => EN_TETE.includes(id)).map(id => ({ id, on: true })));
+    for (const id of manquants) if (!EN_TETE.includes(id)) sortie.push({ id, on: true });
     return sortie;
   };
 
@@ -136,7 +148,8 @@
     return `<div class="ac-go">${today ? '<button class="b sec ac-mini" data-ac-go="appel">Appel</button>' : ''}
       <button class="b sec ac-mini" data-ac-go="cahier" ${dn}>Cahier</button><button class="b sec ac-mini" data-ac-go="notes" ${dn}>Notes</button><button class="b sec ac-mini" data-ac-go="appr" ${dn}>Appréciations</button></div>`;
   };
-  const liensRaccourcis = () => document.querySelectorAll('[data-ac-go]').forEach(b => b.onclick = () => raccourci(b.dataset.acGo, { ens: b.dataset.ens, classe: b.dataset.classe }));
+  const liensRaccourcis = () => { document.querySelectorAll('[data-ac-go]').forEach(b => b.onclick = () => raccourci(b.dataset.acGo, { ens: b.dataset.ens, classe: b.dataset.classe }));
+    document.querySelectorAll('[data-ac-tab]').forEach(b => b.onclick = () => aller2(b.dataset.acTab)); };
 
   // ---------- Accueil ----------
   async function chargerSemaine() {
@@ -152,7 +165,8 @@
   async function chargerAccueil() {
     await Promise.all([charger_droits(), charger_reglages()]);
     if (!A.semaine) A.semaine = lundiDe(auj());
-    const [d] = await Promise.all([sb.rpc('accueil_donnees'), chargerSemaine()]);
+    const [d, ch] = await Promise.all([sb.rpc('accueil_donnees'), sb.rpc('accueil_chiffres'), chargerSemaine()]);
+    A.chiffres = ch && !ch.error ? ch.data : null;
     A.horsLigne = false;
     if (d.error) { if (estReseau(d.error)) { A.horsLigne = true; A.d = lire('lc_cache_accueil', null); } else { dire('err', d.error.message); A.d = null; } }
     else { A.d = d.data; ecrire('lc_cache_accueil', d.data); }
@@ -217,7 +231,25 @@
   const blocPense = () => `<div class="carte ac-bloc ac-postit-carte"><h2>Pense-bête <small>privé : vous seul le voyez</small></h2>
       <div class="ac-postit"><textarea class="ac-pense" id="ac-pense" maxlength="3000" aria-label="Pense-bête : écrivez directement sur le post-it" placeholder="Écrivez ici : une idée, un rappel, une liste…">${esc(A.reg.pense)}</textarea>
       <div class="ac-postit-pied"><span id="ac-pense-etat" class="doux" role="status">${A.reg.local ? 'Gardé sur cet appareil (mode test).' : 'Enregistré automatiquement.'}</span><button class="lien" id="ac-pense-ok">Enregistrer</button></div></div></div>`;
-  const BLOCS = { edt: ['Emploi du temps de la semaine', blocEdt], cahiers: ['Cahiers de textes à remplir', blocCahiers], bulletins: ['Bulletins', blocBulletins], remplacements: ['Remplacements', blocRemplacements], agenda: ['Agenda', blocAgenda], pense: ['Pense-bête', blocPense] };
+  // Visuel final (comme la démo) : chiffres du jour et raccourcis
+  const blocChiffres = () => {
+    const c = A.chiffres; if (!c) return `<div class="carte ac-bloc"><h2>Aujourd’hui</h2><p class="doux">${A.horsLigne ? 'Hors ligne : chiffres indisponibles.' : 'Chiffres du jour indisponibles pour le moment.'}</p></div>`;
+    const ap = c.appels_manquants || [], a1 = ap[0];
+    const kpi = (n, l, k) => `<button type="button" class="ac-kpi" ${k && onglet(k) ? `data-ac-tab="${k}"` : 'disabled'}><b>${n}</b><span>${l}</span></button>`;
+    return `${ap.length ? `<div class="ac-banniere" role="status">⏰ <strong>Appel ${ap.length > 1 ? 'manquants' : 'manquant'} :</strong> ${esc(a1.classe)}, ${esc(a1.matiere)} ${esc(heureP(a1.debut))}–${esc(heureP(a1.fin))}${ap.length > 1 ? ` et ${ap.length - 1} autre${ap.length > 2 ? 's' : ''}` : ''} — non validé${ap.length > 1 ? 's' : ''}. ${onglet('appel') ? '<button class="lien" data-ac-tab="appel">Faire l’appel</button>' : ''}</div>` : ''}
+      <div class="ac-kpis">${kpi(c.absents, 'absent' + (c.absents > 1 ? 's' : '') + ' aujourd’hui', 'suivi')}${kpi(c.retards, 'retard' + (c.retards > 1 ? 's' : '') + ' aujourd’hui', 'suivi')}
+        ${kpi(`${c.coffre}<small>/${c.eleves}</small>`, 'téléphones au coffre', 'tel')}${kpi(ap.length, ap.length > 1 ? 'appels à faire' : 'appel à faire', 'appel')}</div>`;
+  };
+  const RACCOURCIS = [['appel', 'Faire l’appel', 'Tous présents par défaut, retards, observations.'], ['suivi', 'Vie scolaire du jour', 'Absences, retards, justificatifs, fil de la journée.'],
+    ['appreciations', 'Saisir les appréciations', 'Propositions en 3 tons, correcteur, banque de phrases.'], ['notes', 'Notes', 'Évaluations, moyennes, codes Abs, Disp, NR.'],
+    ['pedagogie', 'Mon espace pédagogique', 'Progression, fiches, cahier de textes, devoirs.'], ['conseil', 'Préparer le conseil', 'Avis proposés, projection.'],
+    ['edt', 'Emploi du temps', 'Grille, semaine, contraintes.'], ['preferences', 'Préférences', 'Apparence, mode sombre, notifications.']];
+  const onglet = k => (window.ONGLETS || (typeof ONGLETS !== 'undefined' ? ONGLETS : [])).some(o => o[0] === k);
+  const blocRaccourcis = () => {
+    const l = RACCOURCIS.filter(([k]) => onglet(k)); if (!l.length) return '';
+    return `<div class="ac-raccourcis">${l.map(([k, t, d]) => `<button type="button" class="ac-rac" data-ac-tab="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>`;
+  };
+  const BLOCS = { chiffres: ['Chiffres du jour', blocChiffres], raccourcis: ['Raccourcis', blocRaccourcis], edt: ['Emploi du temps de la semaine', blocEdt], cahiers: ['Cahiers de textes à remplir', blocCahiers], bulletins: ['Bulletins', blocBulletins], remplacements: ['Remplacements', blocRemplacements], agenda: ['Agenda', blocAgenda], pense: ['Pense-bête', blocPense] };
 
   const panneauPerso = () => {
     const l = blocs();
@@ -233,7 +265,7 @@
     if (!A.d) return `${msg()}<div class="carte"><h2>Accueil</h2><p class="doux">${A.horsLigne ? 'Hors ligne : l’accueil a besoin du réseau. L’appel reste utilisable hors ligne (onglet Appel).' : 'Chargement…'}</p></div>`;
     const c = compte();
     return `${msg()}${A.horsLigne ? '<div class="msg info">Hors ligne : voici la dernière version enregistrée sur cet appareil.</div>' : ''}
-      <div class="ac-tete"><h2>${c ? 'Bonjour ' + esc(c.prenom) : 'Accueil'} <small class="doux" style="font-family:inherit;font-size:13px;font-weight:400">· ${esc(dateLongue(auj()))}</small></h2>
+      <div class="ac-tete"><div><h2 class="ac-bonjour">${c ? 'Bonjour, ' + esc(c.prenom) : 'Bonjour'}</h2><p class="doux ac-date">${esc(dateLongue(auj()).replace(/^./, x => x.toUpperCase()))}${A.d && A.d.periode ? ' · ' + esc(A.d.periode.libelle) : ''}</p></div>
       <button class="b sec ac-mini" id="ac-perso">${A.perso ? 'Fermer' : '⚙ Personnaliser'}</button></div>
       ${A.perso ? panneauPerso() : ''}
       ${blocs().filter(b => b.on).map(b => BLOCS[b.id][1]()).join('') || '<div class="carte"><p class="doux">Aucun bloc affiché : ouvrez « Personnaliser » pour en choisir.</p></div>'}`;
