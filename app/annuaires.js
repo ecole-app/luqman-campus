@@ -16,7 +16,7 @@
     .an-form { background:#faf7ef; border:1px solid var(--filet); border-radius:12px; padding:12px; margin:10px 0; }
     .an-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; } .an-grid label { display:flex; flex-direction:column; font-size:13px; color:var(--doux); gap:2px; }
     .an-choix { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:0 0 14px; }
-    .an-choix button { font:inherit; text-align:left; background:#fff; border:1.5px solid var(--filet); border-radius:12px; padding:10px 12px; cursor:pointer; display:flex; flex-direction:column; gap:4px; color:var(--texte); min-height:44px; }
+    .an-choix button { font:inherit; text-align:left; background:var(--carte, #fff); border:1.5px solid var(--filet); border-radius:12px; padding:10px 12px; cursor:pointer; display:flex; flex-direction:column; gap:4px; color:var(--texte); min-height:44px; }
     .an-choix button.on { border-color:var(--sarcelle); box-shadow:0 0 0 3px color-mix(in srgb, var(--sarcelle) 20%, transparent); }
     .an-theme { flex-direction:row !important; align-items:center; gap:10px !important; font-weight:600; }
     .an-sw { width:30px; height:30px; border-radius:50%; display:inline-flex; align-items:flex-end; justify-content:flex-end; flex:none; } .an-sw i { width:13px; height:13px; border-radius:50%; border:2px solid #fff; }
@@ -43,9 +43,10 @@
   const CLE_ACC = 'lc_accessibilite';
   const THEMES = [['luqman', 'Luqmân', '#0A2E2A', '#D4A017'], ['nuit', 'Bleu nuit', '#14213D', '#FCA311'], ['prune', 'Prune', '#4A1942', '#E07A5F'], ['ardoise', 'Ardoise', '#2F3B45', '#2F7D6D'], ['prairie', 'Prairie', '#1F4D2B', '#F2A541']];
   const TYPOS = [['classique', 'Classique', 'DM Sans et titres élégants, comme la démo'], ['systeme', 'Moderne', 'Police de votre appareil, sobre et rapide'], ['lisible', 'Très lisible', 'Atkinson, conçue pour limiter les confusions de lettres'], ['arrondie', 'Douce', 'Nunito, formes arrondies et chaleureuses']];
-  const ACC_DEFAUT = { taille: 100, contraste: false, police_dys: false, mouvement_reduit: false, langue: 'fr', theme: 'luqman', typo: 'classique' };
+  const MODES = [['clair', '☀️', 'Clair', 'Fond clair, comme aujourd’hui'], ['sombre', '🌙', 'Sombre', 'Fond foncé, repose les yeux le soir'], ['auto', '🌗', 'Automatique', 'Suit le réglage de l’appareil']];
+  const ACC_DEFAUT = { taille: 100, contraste: false, police_dys: false, mouvement_reduit: false, langue: 'fr', theme: 'luqman', typo: 'classique', mode: 'clair' };
   const accOk = a => { const o = a && typeof a === 'object' ? a : {}, t = Number(o.taille); return { taille: Number.isInteger(t) && t >= 100 && t <= 160 ? t : 100, contraste: o.contraste === true, police_dys: o.police_dys === true, mouvement_reduit: o.mouvement_reduit === true, langue: 'fr',
-    theme: THEMES.some(x => x[0] === o.theme) ? o.theme : 'luqman', typo: TYPOS.some(x => x[0] === o.typo) ? o.typo : 'classique' }; };
+    theme: THEMES.some(x => x[0] === o.theme) ? o.theme : 'luqman', typo: TYPOS.some(x => x[0] === o.typo) ? o.typo : 'classique', mode: MODES.some(x => x[0] === o.mode) ? o.mode : 'clair' }; };
   function appliquerAcc(a) {
     const r = document.documentElement, v = accOk(a);
     r.style.zoom = v.taille === 100 ? '' : String(v.taille / 100);   // agrandit tout de la même façon (texte, boutons, cases)
@@ -53,7 +54,17 @@
     if (v.theme === 'luqman') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', v.theme);
     if (v.typo === 'classique') r.removeAttribute('data-typo'); else r.setAttribute('data-typo', v.typo);
     r.lang = v.langue;
+    modeCourant = v.mode; appliquerMode();
   }
+  // Mode sombre : « auto » suit le réglage de l'appareil, y compris quand il change en cours de route.
+  let modeCourant = 'clair';
+  const mqSombre = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function appliquerMode() {
+    const sombre = modeCourant === 'sombre' || (modeCourant === 'auto' && !!(mqSombre && mqSombre.matches));
+    document.documentElement.classList.toggle('lc-sombre', sombre);
+    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => { if (!meta.dataset.clair) meta.dataset.clair = meta.content; meta.content = sombre ? '#0B1211' : meta.dataset.clair; });
+  }
+  if (mqSombre) { const f = () => { if (modeCourant === 'auto') appliquerMode(); }; mqSombre.addEventListener ? mqSombre.addEventListener('change', f) : mqSombre.addListener(f); }
   const accLocal = () => { try { return accOk(JSON.parse(localStorage.getItem(CLE_ACC) || 'null')); } catch (e) { return { ...ACC_DEFAUT }; } };
   appliquerAcc(accLocal());
 
@@ -66,7 +77,7 @@
     compteVu = id;
     const a = await sb.from('reglages_utilisateur').select('accessibilite').maybeSingle();
     if (a.error) { compteVu = null; return; }
-    if (a.data && a.data.accessibilite) { const v = accOk(a.data.accessibilite); appliquerAcc(v); try { localStorage.setItem(CLE_ACC, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
+    if (a.data && a.data.accessibilite) { const v = accOk({ ...a.data.accessibilite, mode: a.data.accessibilite.mode || accLocal().mode }); appliquerAcc(v); try { localStorage.setItem(CLE_ACC, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
   }
   setInterval(() => { synchroAcc().catch(() => { compteVu = null; }); }, 1500);
   A14.synchroAcc = synchroAcc;
@@ -197,9 +208,11 @@
       <button class="b" id="p-n-ok">Enregistrer</button></div>` : '<div class="carte"><h2>Notifications</h2><p class="doux">Les notifications et le droit à la déconnexion se règlent une fois connecté à un compte (indisponible en mode démo).</p></div>';
     const accueil = `<div class="carte"><h2>Accueil</h2><p class="doux">Choisissez les cartes de l'accueil (emploi du temps, cahiers, agenda, pense-bête…), leur ordre et celles à masquer. Connecté, le réglage suit votre compte sur téléphone et ordinateur.</p><button class="b sec" id="p-accueil">Personnaliser l'accueil</button></div>`;
     const sw = ([k, nom, c1, c2]) => `<button type="button" class="an-theme${a.theme === k ? ' on' : ''}" data-p-theme="${k}" aria-pressed="${a.theme === k}"><span class="an-sw" style="background:${c1}"><i style="background:${c2}"></i></span>${nom}</button>`;
+    const mo = ([k, ic, nom, d]) => `<button type="button" class="an-typo${a.mode === k ? ' on' : ''}" data-p-mode="${k}" aria-pressed="${a.mode === k}"><b>${ic}</b><span>${nom}</span><small>${d}</small></button>`;
     const ty = ([k, nom, d]) => `<button type="button" class="an-typo${a.typo === k ? ' on' : ''}" data-p-typo="${k}" data-typo-ex="${k}" aria-pressed="${a.typo === k}"><b>Aa</b><span>${nom}</span><small>${d}</small></button>`;
     return `<div class="carte"><h2>Apparence et confort de lecture</h2>${msg()}${PF.err ? `<div class="msg err">${esc(PF.err)}</div>` : ''}
       <p class="doux">Ces choix ne concernent que vous. Connecté, ils suivent votre compte : même apparence sur téléphone et sur ordinateur.</p>
+      <h3>Affichage</h3><div class="an-choix" id="p-modes">${MODES.map(mo).join('')}</div>
       <h3>Couleurs</h3><div class="an-choix" id="p-themes">${THEMES.map(sw).join('')}</div>
       <h3>Police</h3><div class="an-choix" id="p-typos">${TYPOS.map(ty).join('')}</div>
       <h3>Confort de lecture</h3>
@@ -212,18 +225,20 @@
   }
   function liensPrefs() {
     const lire = () => accOk({ taille: Number($('#p-taille').value), contraste: $('#p-contraste').checked, police_dys: $('#p-dys').checked, mouvement_reduit: $('#p-calme').checked, langue: 'fr',
-      theme: ((document.querySelector('[data-p-theme].on') || {}).dataset || {}).pTheme, typo: ((document.querySelector('[data-p-typo].on') || {}).dataset || {}).pTypo });
+      theme: ((document.querySelector('[data-p-theme].on') || {}).dataset || {}).pTheme, typo: ((document.querySelector('[data-p-typo].on') || {}).dataset || {}).pTypo, mode: ((document.querySelector('[data-p-mode].on') || {}).dataset || {}).pMode });
     const sauver = async v => {
       PF.acc = v; appliquerAcc(v);
       try { localStorage.setItem(CLE_ACC, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ }
       if (!compte()) { PF.err = ''; dire('ok', 'Réglages enregistrés sur cet appareil (mode démo, sans compte).'); return refaire(); }
       const id = window.__LCAuth && window.__LCAuth.compte && window.__LCAuth.compte.id;
       const r = await sb.from('reglages_utilisateur').upsert({ ...(id ? { user_id: id } : {}), accessibilite: v }, { onConflict: 'user_id' });
+      // Serveur pas encore mis à jour (migration 0033) : on garde le mode sur l'appareil et on enregistre le reste.
+      if (r.error && /mode/i.test(r.error.message || '')) { const { mode, ...reste } = v; const r2 = await sb.from('reglages_utilisateur').upsert({ ...(id ? { user_id: id } : {}), accessibilite: reste }, { onConflict: 'user_id' }); if (!r2.error) { PF.err = ''; dire('ok', 'Réglages enregistrés (le mode d’affichage est gardé sur cet appareil).'); return refaire(); } }
       if (r.error) { PF.err = 'Enregistré sur cet appareil seulement : ' + erreurMsg(r.error); } else { PF.err = ''; dire('ok', 'Réglages enregistrés.'); }
       refaire(); };
     const t = $('#p-taille'); if (t) t.oninput = () => appliquerAcc({ ...lire() });
     // Choix d'un thème ou d'une police : aperçu immédiat, enregistré avec le bouton « Enregistrer ».
-    for (const [attr, zone] of [['[data-p-theme]', '#p-themes'], ['[data-p-typo]', '#p-typos']]) document.querySelectorAll(attr).forEach(b => { b.onclick = () => {
+    for (const [attr, zone] of [['[data-p-theme]', '#p-themes'], ['[data-p-typo]', '#p-typos'], ['[data-p-mode]', '#p-modes']]) document.querySelectorAll(attr).forEach(b => { b.onclick = () => {
       document.querySelectorAll(attr).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); appliquerAcc(lire()); }; });
     const pa = $('#p-accueil'); if (pa) pa.onclick = () => window.LCVS.persoAccueil && window.LCVS.persoAccueil();
     const ok = $('#p-ok'); if (ok) ok.onclick = () => sauver(lire());

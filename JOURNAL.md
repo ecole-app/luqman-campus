@@ -371,3 +371,9 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Appréciations (matière et générale) : bouton « ✓ Corriger » par élève, « ✓ Corriger toutes », mots inconnus listés « À vérifier » avec suggestions ; prénoms et noms des élèves ignorés. Rien ne sort de l'appareil.
 - Accueil : « Aucun cours cette semaine » affiché même s'il y a des vacances dans la semaine (le test dépendait de la date).
 - Cache SW v41. Tests écrans 418/418, correcteur 8/8.
+
+## 2026-12-07 — Mode sombre
+- Préférences › Apparence › « Affichage » : Clair, Sombre, Automatique (suit l'appareil, y compris en cours de route). Combinable avec les 5 thèmes, les polices et le contraste renforcé.
+- `app/sombre.css` (écran seulement : impression, bulletins et PDF restent clairs ; post-it et code QR gardés lisibles).
+- Migration `0033_mode_sombre.sql` (clé `mode` : clair|sombre|auto). Tant qu'elle n'est pas installée, le mode reste sur l'appareil et le reste s'enregistre.
+- Cache SW v42. Tests base 390/390, écrans 421/421.

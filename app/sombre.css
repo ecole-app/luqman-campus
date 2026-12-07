@@ -1,0 +1,71 @@
+/* Mode sombre (Préférences › Apparence › Affichage). Actif quand <html> porte la classe lc-sombre.
+   Écran seulement : l'impression et les bulletins PDF restent clairs. */
+@media screen {
+html.lc-sombre {
+  color-scheme: dark;
+  --sable:#0F1615; --carte:#18211F; --carte2:#1F2A28; --texte:#E6ECEA; --doux:#9DAAA6; --filet:#2E3B38;
+  --rouge:#F28B82; --ok:#7FD3A3; --ombre-sm:0 1px 2px rgba(0,0,0,.4); --ombre-md:0 8px 24px rgba(0,0,0,.5);
+}
+html.lc-sombre body, html.lc-sombre.lc-contraste body { background:var(--sable); color:var(--texte); }
+/* Sombre + contraste renforcé : texte blanc pur, filets plus marqués */
+html.lc-sombre.lc-contraste { --texte:#FFFFFF; --doux:#D5DEDB; --filet:#6B7C78; --sable:#000; --carte:#0E1413; --carte2:#141C1A; }
+html.lc-sombre h2, html.lc-sombre h3 { color:#EEF3F1; }
+html.lc-sombre .doux, html.lc-sombre small, html.lc-sombre .petit { color:var(--doux); }
+html.lc-sombre a { color:#7CC8BE; }
+
+/* Surfaces : cartes, panneaux, formulaires */
+html.lc-sombre .carte, html.lc-sombre .an-carte, html.lc-sombre .ap-opt, html.lc-sombre .pg-carte-classe, html.lc-sombre .pg-eleve, html.lc-sombre .pg-seq,
+html.lc-sombre .p2-q, html.lc-sombre .edt-sem, html.lc-sombre .ac-sem, html.lc-sombre .ac-case, html.lc-sombre .pdf-zone { background:var(--carte) !important; color:var(--texte); border-color:var(--filet) !important; }
+html.lc-sombre .ac-perso, html.lc-sombre .ac-prop, html.lc-sombre .an-form, html.lc-sombre .edt-panneau, html.lc-sombre .p2-form, html.lc-sombre .pg-form, html.lc-sombre .s13-form,
+html.lc-sombre .rel tfoot td, html.lc-sombre .edit, html.lc-sombre .pg-cours.futur, html.lc-sombre .ac-case.hors, html.lc-sombre .edt-grille td.vide,
+html.lc-sombre [style*="background:#faf7ef"], html.lc-sombre [style*="background: #faf7ef"], html.lc-sombre [style*="background:#fff;"], html.lc-sombre [style*="background:#fff\""] { background:var(--carte2) !important; color:var(--texte); }
+
+/* Champs */
+html.lc-sombre input, html.lc-sombre select, html.lc-sombre textarea { background:#111A18 !important; color:var(--texte) !important; border-color:#3A4946 !important; }
+html.lc-sombre input::placeholder, html.lc-sombre textarea::placeholder { color:#6F7D79; }
+html.lc-sombre textarea:disabled, html.lc-sombre input:disabled, html.lc-sombre select:disabled { background:#151E1C !important; color:#8A9894 !important; }
+
+/* Boutons et puces */
+html.lc-sombre button.b.sec, html.lc-sombre button.b.danger { background:transparent !important; color:var(--texte) !important; border-color:#4A5B57 !important; }
+html.lc-sombre button.b.danger { color:var(--rouge) !important; border-color:var(--rouge) !important; }
+html.lc-sombre .ap-chip, html.lc-sombre .ap-phr button, html.lc-sombre .chips button, html.lc-sombre .cs-eleves button, html.lc-sombre .cs-vues button, html.lc-sombre .niv button,
+html.lc-sombre .sousnav button, html.lc-sombre .sts button, html.lc-sombre .an-choix button { background:var(--carte2) !important; color:var(--texte) !important; border-color:var(--filet) !important; }
+html.lc-sombre .ap-chip.on, html.lc-sombre .chips button.on, html.lc-sombre .sousnav button.on, html.lc-sombre .sts button.on, html.lc-sombre .niv button.on, html.lc-sombre .cs-vues button.on { background:var(--sarcelle) !important; border-color:var(--sarcelle) !important; color:#fff !important; }
+html.lc-sombre button.lien, html.lc-sombre .lien { color:#7CC8BE; }
+
+/* Navigation (la barre principale garde la couleur du thème) */
+html.lc-sombre nav .rub:not(.on):hover { background:transparent; }
+html.lc-sombre nav button.on { color:#fff; }
+
+/* Tableaux */
+html.lc-sombre th { color:var(--doux); }
+html.lc-sombre th, html.lc-sombre td { border-color:var(--filet); }
+html.lc-sombre tr:hover td { background:rgba(255,255,255,.02); }
+html.lc-sombre .ligne-err td { background:#2A1715 !important; }
+
+/* Messages et étiquettes : couleurs gardées, fonds assombris */
+html.lc-sombre .msg.ok, html.lc-sombre .tag.ok, html.lc-sombre .pg-tag.ok, html.lc-sombre .cpt.pos { background:#14301F !important; color:#8FE0B0 !important; border-color:#24563A !important; }
+html.lc-sombre .msg.err, html.lc-sombre .tag.err, html.lc-sombre .pg-tag.err, html.lc-sombre .cpt.seuil, html.lc-sombre .hl, html.lc-sombre .pastille,
+html.lc-sombre [style*="background:#fdeceb"], html.lc-sombre [style*="background:#fde2e0"] { background:#3A1A17 !important; color:#F6A69F !important; border-color:#6A2B26 !important; }
+html.lc-sombre .msg.info, html.lc-sombre .tag, html.lc-sombre .ac-c, html.lc-sombre .pg-prog { background:#14302D !important; color:#9FD8CF !important; border-color:#25534D !important; }
+html.lc-sombre .bandeau, html.lc-sombre .tag.att, html.lc-sombre .pg-tag.att, html.lc-sombre .cpt, html.lc-sombre .hl.att, html.lc-sombre .nouveau, html.lc-sombre .ac-ferme,
+html.lc-sombre .pg-prog.alerte, html.lc-sombre .ac-case i.f, html.lc-sombre .ac-c.remplace { background:#35290C !important; color:#F2CE74 !important; border-color:#6A5216 !important; }
+html.lc-sombre .tag.vio, html.lc-sombre .ac-case i, html.lc-sombre .ac-evt { background:#2A2440 !important; color:#C8BCF5 !important; }
+html.lc-sombre .barre-prog, html.lc-sombre .cs-photo, html.lc-sombre .edt-prog, html.lc-sombre .pg-tag, html.lc-sombre .an-carte img, html.lc-sombre .an-carte .an-vide,
+html.lc-sombre .pj, html.lc-sombre .pj-piste, html.lc-sombre .repere { background:#24302D !important; color:var(--texte); }
+html.lc-sombre .edt-grille td.libre { background:#173226 !important; }
+html.lc-sombre .note, html.lc-sombre code, html.lc-sombre .lien-copie { background:#24302D !important; color:var(--texte); }
+html.lc-sombre .ap-verif { color:#F2B66B; }
+html.lc-sombre .ap-pied { color:var(--doux); }
+
+/* Pense-bête : le post-it reste jaune, un peu atténué */
+html.lc-sombre .ac-postit { background:#E9D96E; }
+html.lc-sombre .ac-postit textarea.ac-pense { background:transparent !important; color:#2E2600 !important; border:0 !important; }
+html.lc-sombre .ac-pense-vue { background:#2A2610 !important; color:#F0E6B0; }
+
+/* Le code QR reste lisible sur fond blanc ; les aperçus de bulletins et de PDF restent clairs */
+html.lc-sombre .qr, html.lc-sombre .bulletin, html.lc-sombre .pdf-zone .pdf-page { background:#fff !important; color:#111 !important; }
+html.lc-sombre .bulletin * { color:inherit; }
+html.lc-sombre img { filter:brightness(.92); }
+}
+html.lc-sombre .an-choix button.on { border-color:var(--or) !important; box-shadow:0 0 0 3px color-mix(in srgb, var(--or) 25%, transparent) !important; }
