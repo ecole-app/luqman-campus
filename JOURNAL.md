@@ -377,3 +377,9 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - `app/sombre.css` (écran seulement : impression, bulletins et PDF restent clairs ; post-it et code QR gardés lisibles).
 - Migration `0033_mode_sombre.sql` (clé `mode` : clair|sombre|auto). Tant qu'elle n'est pas installée, le mode reste sur l'appareil et le reste s'enregistre.
 - Cache SW v42. Tests base 390/390, écrans 421/421.
+
+## 2026-12-07 — Charge de travail des devoirs
+- Migration `0034_charge_devoirs.sql` : colonne `cahier_textes.devoirs_minutes` (5–240), paramètre `charge_devoirs_jour_max` (60), fonction `fixer_duree_devoirs`, `devoirs_semaine` renvoie `minutes` et `charge_max`.
+- Cahier de textes : « Durée estimée » ; en choisissant la date ou la durée, la charge du jour pour la classe s'affiche (autres devoirs, évaluations, total, repère).
+- Devoirs de la semaine : durée de chaque devoir, jauge par jour, alerte au-delà du repère. Point 91 ajouté pour le directeur.
+- Cache SW v43. Tests base 391/391, écrans 424/424.

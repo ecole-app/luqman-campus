@@ -32,6 +32,8 @@
     .pg-suivi { font-size:13px; margin-top:6px; color:var(--doux); } .pg-suivi table { margin-top:6px; }
     .pg-fichiers { font-size:13px; margin-top:4px; } .pg-fichiers .ligne { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:2px 0; }
     .pg-carte-classe { border:1px solid var(--filet); border-radius:12px; padding:10px 12px; margin-bottom:10px; background:#fff; } .pg-carte-classe h4 { margin:0 0 6px; }
+    .pg-jauge { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 4px; } .pg-jauge span { font-size:12.5px; background:#eef5f4; color:#215a55; border-radius:999px; padding:3px 10px; } .pg-jauge span.trop { background:#fff4d6; color:#8a6100; font-weight:700; } .pg-jauge i { font-style:normal; opacity:.75; }
+    .pg-trop { color:#8a6100; font-weight:700; }
     .pg-dev { border-top:1px solid var(--filet); padding:6px 0; font-size:14px; } .pg-dev .petit { color:var(--doux); } .pg-charge { color:#8a6100; font-weight:700; font-size:13px; }
     .pg-eleve { background:#fff; border:2px solid var(--sarcelle); border-radius:14px; padding:12px; margin-top:10px; }
   `;
@@ -198,6 +200,9 @@
         <td>${peut ? `<input type="checkbox" data-svu="${c.id}|${x.eleve_id}" ${x.vu_le ? 'checked' : ''}>` : (x.vu_le ? '✔' : '')}</td><td>${peut ? `<input type="checkbox" data-sfait="${c.id}|${x.eleve_id}" ${x.fait_le ? 'checked' : ''}>` : (x.fait_le ? '✔' : '')}</td></tr>`).join('')}</tbody></table></div>
         <p class="petit doux">L’élève coche lui-même dans son espace (bientôt ouvert) ; tu peux aussi cocher pour lui, par exemple quand tu vois son exercice en classe.</p>` : '<p class="doux">Chargement…</p>') : ''}</div>`;
   }
+  // Charge de travail : durée estimée des devoirs
+  const DUREES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
+  const dureeTxt = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? String(m % 60).padStart(2, '0') : ''}` : `${m} min`;
   function vueCahier() {
     const d = D(), maintenant = Date.now();
     const lignes = d.cours.map(c => { const ct = c.cahier || {}, fini = new Date(c.fin) <= maintenant, peut = d.enseignement.peut_editer;
@@ -206,8 +211,10 @@
         ${ct.id ? suiviCours(c, ct, peut) : ''}
         ${peut ? `<textarea data-ccontenu="${c.id}" maxlength="4000" placeholder="Contenu de la séance">${esc(ct.contenu || '')}</textarea>
           <textarea data-cdevoirs="${c.id}" maxlength="2000" placeholder="Devoirs à faire" style="margin-top:6px">${esc(ct.devoirs || '')}</textarea>
-          <div class="barre" style="margin-top:6px"><label class="petit">Pour le <input type="date" data-cpour="${c.id}" value="${esc(ct.devoirs_pour || '')}"></label><button class="b sec" data-cenreg="${c.id}">Enregistrer</button></div>`
-        : `<div style="font-size:14px">${esc(ct.contenu || '—')}</div>${ct.devoirs ? `<div class="petit">Devoirs : ${esc(ct.devoirs)}${ct.devoirs_pour ? ' (pour le ' + jour(ct.devoirs_pour) + ')' : ''}</div>` : ''}`}</div>`; }).join('');
+          <div class="barre" style="margin-top:6px"><label class="petit">Pour le <input type="date" data-cpour="${c.id}" value="${esc(ct.devoirs_pour || '')}"></label>
+            <label class="petit">Durée estimée <select data-cmin="${c.id}">${opt('', 'non précisée', !ct.devoirs_minutes)}${DUREES.map(m => opt(String(m), dureeTxt(m), ct.devoirs_minutes === m)).join('')}</select></label>
+            <button class="b sec" data-cenreg="${c.id}">Enregistrer</button></div><div class="petit" data-ccharge="${c.id}" role="status"></div>`
+        : `<div style="font-size:14px">${esc(ct.contenu || '—')}</div>${ct.devoirs ? `<div class="petit">Devoirs : ${esc(ct.devoirs)}${ct.devoirs_pour ? ' (pour le ' + jour(ct.devoirs_pour) + ')' : ''}${ct.devoirs_minutes ? ' · ≈ ' + dureeTxt(ct.devoirs_minutes) : ''}</div>` : ''}`}</div>`; }).join('');
     const els = S.eleves.filter(e => e.classe_id === (S.ens.find(x => x.id === P.ensId) || {}).classe_id);
     return `<p class="petit">Contenu de la séance et devoirs : les élèves les voient dans leur espace dès la fin du cours (et les familles, quand leur espace sera ouvert).</p>
       ${lignes || '<p class="doux">Aucun cours dans les 3 semaines passées ou les 4 à venir (l’emploi du temps est-il publié ?).</p>'}
@@ -261,16 +268,20 @@
     evs.forEach(x => (parClasse[x.classe_id] = parClasse[x.classe_id] || { nom: x.classe, l: [] }).l.push({ t: 'e', jour: x.date_eval, x }));
     const ids = Object.keys(parClasse).sort((a, b) => parClasse[a].nom.localeCompare(parClasse[b].nom, 'fr'));
     const fin = decaler(P.lundi, 6);
-    const charge = c => { const j = {}; c.l.forEach(i => { const o = j[i.jour] = j[i.jour] || { e: 0, n: 0 }; o.n++; if (i.t === 'e') o.e++; });
-      return Object.entries(j).filter(([, o]) => o.e >= 2 || o.n >= 3).map(([k, o]) => `<div class="pg-charge">⚠ ${esc(jourLong(k))} : ${o.e >= 2 ? o.e + ' évaluations le même jour' : o.n + ' travaux à rendre le même jour'}</div>`).join(''); };
+    const max = Number(r.charge_max) || 60;
+    const charge = c => { const j = {}; c.l.forEach(i => { const o = j[i.jour] = j[i.jour] || { e: 0, n: 0, min: 0, sans: 0 }; o.n++; if (i.t === 'e') o.e++; else if (i.x.minutes) o.min += i.x.minutes; else o.sans++; });
+      const alertes = Object.entries(j).filter(([, o]) => o.e >= 2 || o.n >= 3 || o.min > max).map(([k, o]) => `<div class="pg-charge">⚠ ${esc(jourLong(k))} : ${[o.e >= 2 ? o.e + ' évaluations le même jour' : o.n >= 3 ? o.n + ' travaux à rendre le même jour' : '', o.min > max ? `environ ${dureeTxt(o.min)} de devoirs (repère : ${dureeTxt(max)})` : ''].filter(Boolean).join(' · ')}</div>`).join('');
+      const jours = Object.entries(j).filter(([, o]) => o.min || o.sans).sort(([a], [b]) => a.localeCompare(b));
+      const barre = jours.length ? `<div class="pg-jauge">${jours.map(([k, o]) => `<span class="${o.min > max ? 'trop' : ''}" title="${esc(jourLong(k))}"><b>${esc(jourLong(k).split(' ')[0])}</b> ${o.min ? '≈ ' + dureeTxt(o.min) : '—'}${o.sans ? ` <i>+${o.sans} sans durée</i>` : ''}</span>`).join('')}</div>` : '';
+      return alertes + barre; };
     return `<div class="barre"><button class="b sec" id="d-prec">‹ Semaine précédente</button><strong>Du ${jour(P.lundi)} au ${jour(fin)}</strong><button class="b sec" id="d-suiv">Semaine suivante ›</button><button class="b sec" id="d-auj">Cette semaine</button></div>
       <div class="barre"><select id="d-classe">${opt('', 'Toutes les classes', !P.filtreClasse)}${classes.map(c => opt(c, nomClasse(c), c === P.filtreClasse)).join('')}</select>
         <label class="petit"><input type="checkbox" id="d-mes" ${P.seulementMes ? 'checked' : ''}> Seulement mes cours</label></div>
-      <p class="petit">${dev.length} devoir${dev.length > 1 ? 's' : ''} à rendre et ${evs.length} évaluation${evs.length > 1 ? 's' : ''} cette semaine. Un devoir sans date précisée est compté pour le jour du cours.</p>
+      <p class="petit">${dev.length} devoir${dev.length > 1 ? 's' : ''} à rendre et ${evs.length} évaluation${evs.length > 1 ? 's' : ''} cette semaine. Un devoir sans date précisée est compté pour le jour du cours. Charge par jour : somme des durées estimées par les professeurs (repère : ${dureeTxt(max)}).</p>
       ${ids.map(id => { const c = parClasse[id]; c.l.sort((a, b) => a.jour.localeCompare(b.jour));
         return `<div class="pg-carte-classe"><h4>${esc(c.nom)}</h4>${charge(c)}${c.l.map(i => i.t === 'e'
           ? `<div class="pg-dev">📝 <strong>${esc(jourLong(i.jour))}</strong> · ${esc(i.x.matiere)} : évaluation « ${esc(i.x.titre)} »${i.x.sequence ? `<span class="petit"> (séquence ${esc(i.x.sequence)})</span>` : ''}</div>`
-          : `<div class="pg-dev">📚 <strong>${esc(jourLong(i.jour))}</strong> · ${esc(i.x.matiere)}${i.x.professeur ? ` <span class="petit">(${esc(i.x.professeur)})</span>` : ''} : ${esc(i.x.devoirs)}${i.x.date_precisee ? '' : ' <span class="petit">(date non précisée)</span>'}
+          : `<div class="pg-dev">📚 <strong>${esc(jourLong(i.jour))}</strong> · ${esc(i.x.matiere)}${i.x.professeur ? ` <span class="petit">(${esc(i.x.professeur)})</span>` : ''} : ${esc(i.x.devoirs)}${i.x.date_precisee ? '' : ' <span class="petit">(date non précisée)</span>'}${i.x.minutes ? ` <span class="pg-tag">≈ ${dureeTxt(i.x.minutes)}</span>` : ''}
             <div class="petit">Donné le ${esc(quand(i.x.debut))} · 👁 ${i.x.vus}/${i.x.total} ont vu · ✅ ${i.x.faits}/${i.x.total} ont fait</div></div>`).join('')}</div>`; }).join('') || '<p class="msg ok">Rien à rendre cette semaine pour cette sélection.</p>'}`;
   }
   function vueValidation() {
@@ -359,7 +370,23 @@
     // Cahier
     document.querySelectorAll('[data-cenreg]').forEach(b => b.onclick = async () => { const id = b.dataset.cenreg, c = d.cours.find(x => x.id === id), ct = c.cahier || {};
       const r = await sb.rpc('ecrire_cahier', { p_cours: id, p_contenu: $(`[data-ccontenu="${id}"]`).value, p_devoirs: $(`[data-cdevoirs="${id}"]`).value, p_devoirs_pour: $(`[data-cpour="${id}"]`).value || null, p_fiche: ct.fiche_id || null, p_documents: ct.documents || [] });
-      dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : 'Cahier de textes enregistré.'); recharger(); });
+      if (r.error) { dire('err', erreur(r.error)); return recharger(); }
+      const sm = $(`[data-cmin="${id}"]`), min = sm && sm.value ? Number(sm.value) : null, aDevoirs = !!$(`[data-cdevoirs="${id}"]`).value.trim();
+      let note = '';
+      if (aDevoirs && (min || ct.devoirs_minutes)) { const rm = await sb.rpc('fixer_duree_devoirs', { p_cours: id, p_minutes: min }); if (rm.error) note = /fixer_duree_devoirs|function|fonction/i.test(rm.error.message || '') ? ' (durée non enregistrée : mise à jour du serveur en attente)' : ' — durée : ' + erreur(rm.error); }
+      dire(note && !/attente/.test(note) ? 'err' : 'ok', 'Cahier de textes enregistré.' + note); recharger(); });
+    // Charge du jour choisi pour la classe : affichée dès qu'on choisit une date ou une durée.
+    const chargeJour = async id => {
+      const zone = $(`[data-ccharge="${id}"]`), c = d.cours.find(x => x.id === id); if (!zone || !c) return;
+      const pour = $(`[data-cpour="${id}"]`).value || c.debut.slice(0, 10), min = Number($(`[data-cmin="${id}"]`).value) || 0;
+      const r = await sb.rpc('devoirs_semaine', { p_du: pour, p_au: pour, p_classe: (S.ens.find(x => x.id === P.ensId) || {}).classe_id || null });
+      if (r.error || !r.data) { zone.textContent = ''; return; }
+      const autres = (r.data.devoirs || []).filter(x => x.cours_id !== id), deja = autres.reduce((a, x) => a + (x.minutes || 0), 0), max = Number(r.data.charge_max) || 60, total = deja + min;
+      const evs = (r.data.evaluations || []).length;
+      zone.className = 'petit ' + (total > max ? 'pg-trop' : 'doux');
+      zone.textContent = `Ce jour-là pour la classe : ${autres.length ? `${autres.length} autre${autres.length > 1 ? 's' : ''} devoir${autres.length > 1 ? 's' : ''}${deja ? ' (≈ ' + dureeTxt(deja) + ')' : ''}` : 'aucun autre devoir'}${evs ? `, ${evs} évaluation${evs > 1 ? 's' : ''}` : ''}${min ? ` · avec celui-ci ≈ ${dureeTxt(total)}` : ''}${total > max ? ` : au-dessus du repère de ${dureeTxt(max)}.` : '.'}`;
+    };
+    document.querySelectorAll('[data-cpour], [data-cmin]').forEach(x => x.addEventListener('change', () => chargeJour(x.dataset.cpour || x.dataset.cmin)));
     document.querySelectorAll('[data-csuivi]').forEach(b => b.onclick = () => { P.suiviOuvert = P.suiviOuvert === b.dataset.csuivi ? '' : b.dataset.csuivi; recharger(); });
     const marquer = async (cle, champ, chk) => { const [cours, eleve] = cle.split('|');
       const r = await sb.rpc('marquer_cahier', { p_cours: cours, p_eleve: eleve, p_vu: champ === 'vu' ? chk : null, p_fait: champ === 'fait' ? chk : null });

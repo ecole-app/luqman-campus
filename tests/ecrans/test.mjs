@@ -603,6 +603,10 @@ await page.$eval('[data-psub="cahier"]', b => b.click()); await w(500);
 await page.$eval('[data-ccontenu="cp-passe"]', t => { t.value = 'Test VMA réalisé'; }); await page.$eval('[data-cdevoirs="cp-passe"]', t => { t.value = 'Relire la fiche d’échauffement'; });
 await clic('[data-cenreg="cp-passe"]'); await w(500);
 ok('cahier de textes : contenu et devoirs enregistrés ; le cours terminé est « visible par les élèves »', await page.evaluate(() => { const t = __DB.cahier_textes.find(x => x.cours_id === 'cp-passe'); return t && t.devoirs === 'Relire la fiche d’échauffement' && /Visible par les élèves/.test(document.querySelector('#vue').innerText) && /Visible à/.test(document.querySelector('#vue').innerText); }));
+await page.select('[data-cmin="cp-passe"]', '90'); await w(700);
+ok('charge : en choisissant la durée, la charge du jour pour la classe s’affiche (au-dessus du repère)', await page.evaluate(() => /Ce jour-là pour la classe/.test(document.querySelector('[data-ccharge="cp-passe"]').textContent) && /au-dessus du repère de 1 h/.test(document.querySelector('[data-ccharge="cp-passe"]').textContent)), await page.evaluate(() => document.querySelector('[data-ccharge="cp-passe"]').textContent));
+await clic('[data-cenreg="cp-passe"]'); await w(600);
+ok('charge : durée estimée enregistrée avec le devoir', await page.evaluate(() => __DB.cahier_textes.find(x => x.cours_id === 'cp-passe').devoirs_minutes === 90 && document.querySelector('[data-cmin="cp-passe"]').value === '90'));
 await clic('#c-apercu'); await w(500);
 ok('cahier de textes : « voir comme l’élève » montre le cours terminé, pas le cours à venir', await page.evaluate(() => { const t = document.querySelector('.pg-eleve').innerText; return /Test VMA réalisé/.test(t) && /Relire la fiche/.test(t) && !/Séance 1 : test VMA/.test(t); }));
 await page.screenshot({ path: CAP('10-cahier-de-textes.png'), fullPage: true });
@@ -642,6 +646,7 @@ ok('cahier : un deuxième élève marqué « a vu »', await page.evaluate(() =>
 // Devoirs de la semaine
 await page.$eval('[data-psub="devoirs"]', b => b.click()); await w(600);
 ok('devoirs de la semaine : le devoir, son suivi (vu / fait) et les évaluations de la classe', await page.evaluate(() => { const t = document.querySelector('#vue').innerText; return /Relire la fiche d’échauffement/.test(t) && /2\/8 ont vu · ✅ 1\/8 ont fait/.test(t) && /Test VMA/.test(t) && /Contrôle chapitre 3/.test(t) && !/Bilan demi-fond/.test(t); }));
+ok('devoirs de la semaine : durée de chaque devoir, total du jour et alerte au-delà du repère', await page.evaluate(() => { const t = document.querySelector('#vue').innerText; return /≈ 1 h30/.test(t) && /environ 1 h30 de devoirs \(repère : 1 h\)/.test(t) && !!document.querySelector('.pg-jauge span.trop'); }), await texte());
 ok('devoirs de la semaine : alerte quand une classe a deux évaluations le même jour', await page.evaluate(() => /2 évaluations le même jour/.test(document.querySelector('#vue').innerText)));
 await page.screenshot({ path: CAP('11-devoirs-semaine.png'), fullPage: true });
 await page.select('#d-classe', await page.evaluate(() => __DB.classes.find(c => c.niveau === '6e').id)); await w(600);
