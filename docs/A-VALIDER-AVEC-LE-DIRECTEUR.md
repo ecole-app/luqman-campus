@@ -111,5 +111,7 @@ Chaque point indique ce qui est fait aujourd'hui et ce qu'il faut décider.
 89. **Droit à la déconnexion.** Chaque membre du personnel règle lui-même ses plages sans notification (par défaut 19 h – 7 h, samedi et dimanche) et peut tout couper. L'appli n'envoie aucune notification pour l'instant. À valider : plages par défaut, et si la direction impose une règle commune (par exemple pas de notification le mercredi).
 90. **Accessibilité et langue.** Réglages personnels : taille du texte (100 à 160 %), contraste renforcé, police et espacement adaptés à la lecture (approximation avec des polices système, pas la police OpenDyslexic), réduction des animations. Langue : français seulement ; les langues pour les familles restent à décider (point 49).
 
+91. **Charge de travail des devoirs.** Chaque professeur peut indiquer une durée estimée (5 min à 4 h) pour ses devoirs. Une journée est signalée comme chargée pour une classe au-delà de **60 minutes** de devoirs (réglable). Valeur à confirmer (souvent : 30 min en 6e, 45 min en 5e, 1 h en 4e-3e) ; faut-il un repère par niveau ?
+
 ## À compléter aux étapes suivantes
 - Espace familles (phase 2) : comptes élèves et parents, consentements (photos), information des familles.

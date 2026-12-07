@@ -55,7 +55,8 @@ html.lc-sombre .barre-prog, html.lc-sombre .cs-photo, html.lc-sombre .edt-prog, 
 html.lc-sombre .pj, html.lc-sombre .pj-piste, html.lc-sombre .repere { background:#24302D !important; color:var(--texte); }
 html.lc-sombre .edt-grille td.libre { background:#173226 !important; }
 html.lc-sombre .note, html.lc-sombre code, html.lc-sombre .lien-copie { background:#24302D !important; color:var(--texte); }
-html.lc-sombre .ap-verif { color:#F2B66B; }
+html.lc-sombre .ap-verif, html.lc-sombre .pg-trop, html.lc-sombre .pg-charge { color:#F2B66B !important; }
+html.lc-sombre .pg-jauge span { background:#14302D; color:#9FD8CF; } html.lc-sombre .pg-jauge span.trop { background:#35290C; color:#F2CE74; }
 html.lc-sombre .ap-pied { color:var(--doux); }
 
 /* Pense-bête : le post-it reste jaune, un peu atténué */

@@ -52,6 +52,7 @@ await db.exec(readFileSync(new URL('../migrations/0030_annuaires_notifications_a
 await db.exec(readFileSync(new URL('../migrations/0031_corrections_mineures.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0032_apparence.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0033_mode_sombre.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0034_charge_devoirs.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -960,6 +961,17 @@ await test('devoirs de la semaine : le personnel voit les devoirs par classe ave
   return a.ok && ligne && ligne.devoirs === 'Relire la fiche d\'échauffement' && ligne.classe === '5e A' && ligne.total >= 2 && ligne.vus === 1 && ligne.faits === 0
     && (d.devoirs || []).some(x => x.cours_id === coursPasse[1]) && (d.evaluations || []).some(x => x.titre === 'Test de la semaine' && x.classe === '5e A')
     && b.ok && c.ok === false && !e.ok && !f.ok && g.res.rows[0].d.devoirs.length === 0; });
+await test('0034 — charge des devoirs : durée estimée par le professeur du cours (5 à 240 min), visible dans les devoirs de la semaine avec le repère', async () => {
+  const du = new Date(Date.now() - 864e5).toISOString().slice(0, 10), au = new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 10);
+  const a = await as('prof', `select fixer_duree_devoirs('${coursPasse[0]}', 30)`);
+  const intrus = await as('prof2', `select fixer_duree_devoirs('${coursPasse[0]}', 20)`), eleve = await as('eleve', `select fixer_duree_devoirs('${coursPasse[0]}', 20)`);
+  const bornes = [await as('prof', `select fixer_duree_devoirs('${coursPasse[0]}', 2)`), await as('prof', `select fixer_duree_devoirs('${coursPasse[0]}', 300)`)];
+  const direct = await as('prof', `update cahier_textes set devoirs_minutes = 999 where cours_id = '${coursPasse[0]}'`);
+  const d = (await as('vs', `select devoirs_semaine('${du}', '${au}') d`)).res?.rows?.[0]?.d || {};
+  const ligne = (d.devoirs || []).find(x => x.cours_id === coursPasse[0]);
+  const efface = await as('prof', `select fixer_duree_devoirs('${coursPasse[0]}', null)`), apres = await un(`select devoirs_minutes m from cahier_textes where cours_id = '${coursPasse[0]}'`);
+  return a.ok && !intrus.ok && !eleve.ok && bornes.every(r => !r.ok) && !direct.ok && ligne && ligne.minutes === 30 && d.charge_max === 60 && efface.ok && apres.m === null
+    || JSON.stringify([a.err, intrus.ok, eleve.ok, bornes.map(r => r.ok), direct.ok, ligne, d.charge_max, efface.err, apres]); });
 const pdfB64 = 'JVBERi0xLjQKJSVFT0YK';
 await test('fichiers des fiches : l’auteur joint un fichier (5 au plus, 1,5 Mo, types usuels) ; un collègue le lit si la fiche est partagée mais ne le modifie pas', async () => {
   const ins = (u, nom = 'bareme.pdf', mime = 'application/pdf', taille = 20, contenu = pdfB64) => as(u, `insert into fiches_fichiers(fiche_id, nom, type_mime, taille, contenu) values ('${ficheId}', '${nom}', '${mime}', ${taille}, '${contenu}') returning id`);

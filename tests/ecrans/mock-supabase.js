@@ -290,7 +290,7 @@
     ecrire_cahier({ p_cours, p_contenu, p_devoirs, p_devoirs_pour, p_fiche, p_documents }) {
       const i = DB.cahier_textes.findIndex(t => t.cours_id === p_cours), c = DB.cours.find(x => x.id === p_cours);
       if (!String(p_contenu || '').trim() && !String(p_devoirs || '').trim()) { if (i >= 0) DB.cahier_textes.splice(i, 1); return null; }
-      const row = { id: i >= 0 ? DB.cahier_textes[i].id : uid(), cours_id: p_cours, contenu: String(p_contenu || '').trim() || null, devoirs: String(p_devoirs || '').trim() || null, devoirs_pour: p_devoirs_pour || null, fiche_id: p_fiche || null, documents: p_documents || [], visible_a: c.fin };
+      const row = { id: i >= 0 ? DB.cahier_textes[i].id : uid(), cours_id: p_cours, contenu: String(p_contenu || '').trim() || null, devoirs: String(p_devoirs || '').trim() || null, devoirs_pour: p_devoirs_pour || null, fiche_id: p_fiche || null, documents: p_documents || [], visible_a: c.fin, devoirs_minutes: i >= 0 && String(p_devoirs || '').trim() ? DB.cahier_textes[i].devoirs_minutes || null : null };
       if (i >= 0) DB.cahier_textes[i] = row; else DB.cahier_textes.push(row); return row; },
     cahier_eleve({ p_eleve }) { const el = DB.eleves.find(e => e.id === p_eleve);
       return DB.cahier_textes.filter(t => new Date(t.visible_a) <= Date.now()).map(t => { const c = DB.cours.find(x => x.id === t.cours_id), e = DB.enseignements.find(x => x.id === c.enseignement_id); return e.classe_id === el.classe_id ? { cours_id: c.id, debut: c.debut, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, contenu: t.contenu, devoirs: t.devoirs, devoirs_pour: t.devoirs_pour, documents: t.documents,
@@ -302,14 +302,18 @@
       let s = DB.suivi_cahier.find(y => y.cours_id === p_cours && y.eleve_id === p_eleve); if (!s) { s = { cours_id: p_cours, eleve_id: p_eleve, vu_le: null, fait_le: null }; DB.suivi_cahier.push(s); }
       if (p_vu === false) { s.vu_le = null; s.fait_le = null; } if (p_fait === false) s.fait_le = null; if (p_vu === true) s.vu_le = s.vu_le || now(); if (p_fait === true) { s.fait_le = s.fait_le || now(); s.vu_le = s.vu_le || now(); }
       if (!s.vu_le && !s.fait_le) { DB.suivi_cahier.splice(DB.suivi_cahier.indexOf(s), 1); return null; } return { ...s }; },
+    fixer_duree_devoirs({ p_cours, p_minutes }) {
+      if (p_minutes != null && (p_minutes < 5 || p_minutes > 240)) throw new Error('Durée estimée : entre 5 et 240 minutes.');
+      const t = DB.cahier_textes.find(x => x.cours_id === p_cours); if (!t) { if (p_minutes != null) throw new Error('Écrivez d\'abord les devoirs dans le cahier de textes.'); return null; }
+      t.devoirs_minutes = t.devoirs ? p_minutes : null; return null; },
     devoirs_semaine({ p_du, p_au, p_classe }) {
       const dev = DB.cahier_textes.filter(t => t.devoirs).map(t => { const c = DB.cours.find(x => x.id === t.cours_id), e = DB.enseignements.find(x => x.id === c.enseignement_id), cl = DB.classes.find(x => x.id === e.classe_id);
-        return { cours_id: c.id, classe_id: cl.id, classe: cl.nom, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, enseignement_id: e.id, professeur_id: null, professeur: null, debut: c.debut, devoirs: t.devoirs, pour: t.devoirs_pour || c.debut.slice(0, 10), date_precisee: !!t.devoirs_pour,
+        return { cours_id: c.id, classe_id: cl.id, classe: cl.nom, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, enseignement_id: e.id, professeur_id: null, professeur: null, debut: c.debut, devoirs: t.devoirs, pour: t.devoirs_pour || c.debut.slice(0, 10), date_precisee: !!t.devoirs_pour, minutes: t.devoirs_minutes || null,
           total: DB.eleves.filter(x => x.classe_id === e.classe_id).length, vus: DB.suivi_cahier.filter(x => x.cours_id === c.id && x.vu_le).length, faits: DB.suivi_cahier.filter(x => x.cours_id === c.id && x.fait_le).length }; })
         .filter(x => x.pour >= p_du && x.pour <= p_au && (!p_classe || x.classe_id === p_classe));
       const evs = DB.evaluations.filter(v => v.date_eval >= p_du && v.date_eval <= p_au).map(v => { const e = DB.enseignements.find(x => x.id === v.enseignement_id), cl = DB.classes.find(x => x.id === e.classe_id), sq = DB.sequences.find(x => x.id === v.sequence_id);
         return { id: v.id, classe_id: cl.id, classe: cl.nom, matiere: DB.matieres.find(m => m.id === e.matiere_id).nom, enseignement_id: e.id, titre: v.titre, date_eval: v.date_eval, type: v.type, sequence: sq ? sq.titre : null }; }).filter(x => !p_classe || x.classe_id === p_classe);
-      return { devoirs: dev, evaluations: evs }; },
+      return { devoirs: dev, evaluations: evs, charge_max: Number((DB.parametres.find(p => p.cle === 'charge_devoirs_jour_max') || {}).valeur) || 60 }; },
     veille_programmes() { const der = DB.verifications_programmes.length ? DB.verifications_programmes[DB.verifications_programmes.length - 1].fait_le : '2026-11-29', t = new Date(); let ref = new Date(Date.UTC(t.getUTCFullYear(), 5, 1)); if (ref > t) ref = new Date(Date.UTC(t.getUTCFullYear() - 1, 5, 1));
       const faire = der < ref.toISOString().slice(0, 10); const ech = new Date(Date.UTC(ref.getUTCFullYear() + (faire ? 0 : 1), 5, 1)).toISOString().slice(0, 10);
       return { derniere: der, a_faire: faire, echeance: ech, historique: DB.verifications_programmes.map(v => ({ fait_le: v.fait_le, par: 'Direction test', remarque: v.remarque })).reverse() }; },
