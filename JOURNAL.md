@@ -365,3 +365,9 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 
 ## 2026-12-03 — Pense-bête en post-it
 - Accueil : le pense-bête est un post-it jaune où l'on écrit directement ; enregistrement automatique (pause de frappe ou sortie du champ), bouton « Enregistrer » conservé. Cache SW v40. Tests écrans 416/416.
+
+## 2026-12-07 — Correcteur hors ligne dans l'appli réelle
+- `correcteur/regles.js` : règles maison de la démo (fautes fréquentes, accords simples, ponctuation) partagées.
+- Appréciations (matière et générale) : bouton « ✓ Corriger » par élève, « ✓ Corriger toutes », mots inconnus listés « À vérifier » avec suggestions ; prénoms et noms des élèves ignorés. Rien ne sort de l'appareil.
+- Accueil : « Aucun cours cette semaine » affiché même s'il y a des vacances dans la semaine (le test dépendait de la date).
+- Cache SW v41. Tests écrans 418/418, correcteur 8/8.
