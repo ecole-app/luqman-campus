@@ -54,6 +54,7 @@ await db.exec(readFileSync(new URL('../migrations/0032_apparence.sql', import.me
 await db.exec(readFileSync(new URL('../migrations/0033_mode_sombre.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0034_charge_devoirs.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0035_accueil_chiffres.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0036_fiches_parents.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -2484,6 +2485,19 @@ await test('0035 — accueil : chiffres du jour (nombres seulement) ; appels man
   return p.ok && dp.absents >= 1 && typeof dp.retards === 'number' && typeof dp.coffre === 'number' && dp.eleves >= 2 && voit(dp) && !dp.tous
     && p2.ok && !voit(dp2) && v.ok && dv.tous && voit(dv) && !e.ok && !JSON.stringify(dp).includes('nom')
     || JSON.stringify([p.err, dp, voit(dp2), dv.tous, voit(dv), e.ok]); });
+await test('0036 — fiches parents : personnelles (seul l’auteur lit), uniquement pour mes élèves, effacées si vides', async () => {
+  const prof1 = await as('prof', `select auth.uid() u`); const uid = prof1.res?.rows?.[0]?.u;
+  const mon = (await un(`select e.id from eleves e join enseignements en on en.classe_id = e.classe_id where e.deleted_at is null and en.professeur_id = '${uid}' limit 1`)).id;
+  const autre = (await un(`select e.id from eleves e where e.deleted_at is null and e.classe_id not in (select classe_id from enseignements where professeur_id = '${uid}') and e.classe_id not in (select id from classes where prof_principal_id = '${uid}') limit 1`));
+  const a = await as('prof', `select noter_fiche_parents('${mon}', 'Bravo pour l''oral', 'Matériel complet ?', 'Rendez-vous avec la CPE', false)`);
+  const lu = await as('prof', `select count(*)::int n from fiches_parents`), autreLit = await as('prof2', `select count(*)::int n from fiches_parents`), vsLit = await as('vs', `select count(*)::int n from fiches_parents`);
+  const hors = autre ? await as('prof', `select noter_fiche_parents('${autre.id}', 'x', null, null)`) : { ok: false };
+  const direct = await as('prof', `insert into fiches_parents(eleve_id, a_dire) values ('${mon}', 'x') on conflict do nothing`), eleve = await as('eleve', `select noter_fiche_parents('${mon}', 'x', null, null)`);
+  const long = await as('prof', `select noter_fiche_parents('${mon}', '${'a'.repeat(601)}', null, null)`);
+  const maj = await as('prof', `select noter_fiche_parents('${mon}', 'Bravo', null, null, true)`), n1 = await as('prof', `select count(*)::int n from fiches_parents where traite`);
+  const vide = await as('prof', `select noter_fiche_parents('${mon}', '  ', '', null)`), n2 = await as('prof', `select count(*)::int n from fiches_parents`);
+  return a.ok && lu.res.rows[0].n === 1 && autreLit.res.rows[0].n === 0 && vsLit.res.rows[0].n === 0 && !hors.ok && !direct.ok && !eleve.ok && !long.ok && maj.ok && n1.res.rows[0].n === 1 && vide.ok && n2.res.rows[0].n === 0
+    || JSON.stringify([a.err, lu.res?.rows, autreLit.res?.rows, vsLit.res?.rows, hors.ok, direct.ok, eleve.ok, long.ok, maj.err, n1.res?.rows, vide.err, n2.res?.rows]); });
 await test('étape 14 — annuaire de l’équipe : personnel seulement, matières, classes et professeur principal ; ni élèves ni gestionnaire', async () => {
   const a = await as('vs2', `select annuaire_equipe() e`), b = await as('prof', `select annuaire_equipe() e`);
   const refus = []; for (const u of ['eleve', 'anon']) refus.push(await as(u, `select annuaire_equipe() e`));

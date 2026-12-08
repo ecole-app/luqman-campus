@@ -46,6 +46,19 @@ await page.evaluate(() => document.querySelector('#nav-panneau [data-t="conseil"
 ok('menu : choisir dans « Tout » ouvre l’écran, ferme le panneau et allume la rubrique (Notes)', await page.evaluate(() => S.tab === 'conseil' && document.querySelector('#nav-panneau').hidden && document.querySelector('#nav .rub.on').dataset.m === 'notes'));
 await page.evaluate(() => document.querySelector('#nav-tout').click()); await w(200); await page.keyboard.press('Escape'); await w(200);
 ok('menu : Échap ferme le panneau « Tout »', await page.evaluate(() => document.querySelector('#nav-panneau').hidden));
+await onglet('parents'); await w(500);
+ok('fiches parents : écran avec classe, filtre, trois zones par élève et mention « notes personnelles »', await page.evaluate(() => /vous seul/.test(document.querySelector('#vue').innerText) && document.querySelectorAll('.fp-eleve').length >= 2 && document.querySelectorAll('.fp-eleve')[0].querySelectorAll('textarea').length === 3));
+const idFp = await page.$eval('.fp-eleve', b => b.dataset.fp);
+await page.click(`[data-fp="${idFp}"] [data-fp-c="a_dire"]`); await page.keyboard.type('Belle progression à l’oral'); await page.click(`[data-fp="${idFp}"] [data-fp-c="a_demander"]`); await page.keyboard.type('Le matériel est-il prêt ?'); await w(1800);
+ok('fiches parents : enregistrement automatique pendant la frappe', await page.evaluate(id => { const f = __DB.fiches_parents.find(x => x.eleve_id === id); return f && f.a_dire === 'Belle progression à l’oral' && /prêt/.test(f.a_demander) && /Enregistré/.test(document.querySelector(`[data-fp="${id}"] .fp-etat`).textContent); }, idFp));
+await page.$eval(`[data-fp="${idFp}"] [data-fp-traite]`, c => c.click()); await w(500);
+ok('fiches parents : « Abordé avec la famille » enregistré', await page.evaluate(id => __DB.fiches_parents.find(x => x.eleve_id === id).traite === true && document.querySelector(`[data-fp="${id}"]`).classList.contains('traite'), idFp));
+await page.select('#fp-filtre', 'restants'); await w(400);
+ok('fiches parents : filtre « À aborder » masque les fiches déjà traitées', await page.evaluate(id => !document.querySelector(`[data-fp="${id}"]`), idFp));
+await page.select('#fp-filtre', 'tous'); await w(400);
+for (const k of ['a_dire', 'a_demander']) { await page.$eval(`[data-fp="${idFp}"] [data-fp-c="${k}"]`, t => { t.value = ''; t.dispatchEvent(new Event('input')); }); }
+await w(1800);
+ok('fiches parents : fiche entièrement vidée = supprimée', await page.evaluate(id => !__DB.fiches_parents.some(x => x.eleve_id === id), idFp));
 await onglet('accueil');
 ok('accueil : c’est la première page', /Emploi du temps/.test(await texte()) && /Cahiers de textes à remplir/.test(await texte()), await texte());
 ok('accueil (comme la démo) : « Bonjour », 4 chiffres du jour et raccourcis', await page.evaluate(() => /^Bonjour/.test(document.querySelector('.ac-bonjour').textContent) && document.querySelectorAll('.ac-kpi').length === 4 && /téléphones au coffre/.test(document.querySelector('.ac-kpis').innerText) && document.querySelectorAll('.ac-rac').length >= 4), await texte());

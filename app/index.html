@@ -129,7 +129,7 @@ const dire = (t, m) => { S.message = { t, m }; };
 const RUBRIQUES = [['Accueil', ['accueil', 'agenda', 'planning']],
   ['Vie scolaire', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'remplacements', 'rencontres']],
   ['Élèves et classes', ['eleves', 'classes', 'resultats', 'stages', 'groupes', 'trombinoscope', 'responsables', 'calendrier', 'edt']],
-  ['Notes et bulletins', ['notes', 'competences', 'appreciations', 'bulletins', 'conseil', 'recap']],
+  ['Notes et bulletins', ['notes', 'competences', 'appreciations', 'parents', 'bulletins', 'conseil', 'recap']],
   ['Pédagogie', ['pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'carnet']],
   ['Administration', ['matieres', 'import', 'export', 'services', 'comptes', 'conservation', 'preferences', 'compte']]];
 const rubriqueDe = k => { const i = RUBRIQUES.findIndex(r => r[1].includes(k)); return i < 0 ? RUBRIQUES.length - 1 : i; };
@@ -351,6 +351,7 @@ if ('serviceWorker' in navigator) {
 <script src="accueil.js?v=5"></script>
 <script src="pedagogie-2.js?v=1"></script>
 <script src="suivi-eleves.js?v=1"></script>
+<script src="fiches-parents.js"></script>
 <script src="annuaires.js?v=1"></script>
 <script src="connexion.js?v=2"></script>
 </body>
