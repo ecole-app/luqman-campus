@@ -113,5 +113,7 @@ Chaque point indique ce qui est fait aujourd'hui et ce qu'il faut décider.
 
 91. **Charge de travail des devoirs.** Chaque professeur peut indiquer une durée estimée (5 min à 4 h) pour ses devoirs. Une journée est signalée comme chargée pour une classe au-delà de **60 minutes** de devoirs (réglable). Valeur à confirmer (souvent : 30 min en 6e, 45 min en 5e, 1 h en 4e-3e) ; faut-il un repère par niveau ?
 
+92. **Fiches parents (notes du professeur pour la remise des bulletins et la réunion parents-professeurs).** Aujourd'hui strictement personnelles : seul le professeur qui les écrit les lit (ni la vie scolaire, ni la direction). Faut-il que le professeur principal puisse lire celles des collègues de sa classe, ou que la direction puisse les consulter ? Et jusqu'à quand les conserver (effacement en fin d'année ?)
+
 ## À compléter aux étapes suivantes
 - Espace familles (phase 2) : comptes élèves et parents, consentements (photos), information des familles.

@@ -390,3 +390,8 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Migration `0035_accueil_chiffres.sql` (nombres seulement, personnel ; appels manquants : les miens, ou tous pour vie scolaire et direction).
 - Cache SW v44. Tests base 392/392, écrans 428/428.
 - À installer sur le projet Supabase de test : 0033, 0034, 0035 (navigateur du PC non connecté pendant la session).
+
+## 2026-12-08 — Fiches parents
+- Migration `0036_fiches_parents.sql` : table `fiches_parents` (par professeur et par élève : à dire / à demander / à transmettre, « abordé »), lisible et modifiable par son seul auteur, écriture uniquement pour un élève de ses classes (`noter_fiche_parents`), fiche vide = supprimée.
+- Nouvel onglet « Fiches parents » (Notes et bulletins) : choix de la classe, filtre (tous / remplies / à aborder), enregistrement automatique, case « Abordé avec la famille », impression de la liste. Point 92 pour le directeur (qui peut lire ces fiches, durée de conservation).
+- Cache SW v45. Tests base 393/393, écrans 433/433. À installer sur Supabase : 0033 à 0036.

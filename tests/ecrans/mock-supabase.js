@@ -4,7 +4,7 @@
   const now = () => new Date().toISOString();
   const auj = new Date(); const j = auj.toISOString().slice(0, 10);
   const at = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
-  const DB = { classes: [], eleves: [], matieres: [], enseignements: [], annees_scolaires: [], periodes: [], cours: [], appels: [], presences: [], observations: [], punitions: [],
+  const DB = { fiches_parents: [], classes: [], eleves: [], matieres: [], enseignements: [], annees_scolaires: [], periodes: [], cours: [], appels: [], presences: [], observations: [], punitions: [],
     coffre_telephone: [], corrections_presence: [], absences_prevues: [], seances_retenue: [], incidents: [], incident_eleves: [], passages_infirmerie: [], fermetures: [], groupes: [], groupe_eleves: [], modeles_evaluation: [], appreciations: [], elements_programme: [], appreciations_generales: [], bulletins_periode: [], banque_phrases: [], conseils: [], conseil_eleves: [], photos_eleves: [], salles: [], creneaux: [], edt_regles: [], edt_versions: [], edt_seances: [], programmes_officiels: [], sequences: [], fiches: [], cahier_textes: [] };
   const an = { id: uid(), libelle: '2026-2027', active: true }; DB.annees_scolaires.push(an);
   DB.periodes.push({ id: uid(), annee_id: an.id, numero: 1, libelle: 'Trimestre 1', debut: '2026-09-01', fin: '2026-11-30' }, { id: uid(), annee_id: an.id, numero: 2, libelle: 'Trimestre 2', debut: '2026-12-01', fin: '2027-03-15' });
@@ -466,6 +466,11 @@
   Object.assign(RPC, {
     mon_planning({ p_du, p_au }) { if (!p_du || !p_au || p_au < p_du) throw new Error('Période invalide.');
       return DB.cours.filter(c => jourDe(c.debut) >= p_du && jourDe(c.debut) <= p_au).sort((a, b) => a.debut.localeCompare(b.debut)).map(coursVue); },
+    noter_fiche_parents({ p_eleve, p_dire, p_demander, p_transmettre, p_traite }) {
+      const v = x => (x || '').trim() || null, d = v(p_dire), q = v(p_demander), t = v(p_transmettre);
+      DB.fiches_parents = DB.fiches_parents.filter(f => f.eleve_id !== p_eleve);
+      if (d || q || t) DB.fiches_parents.push({ id: uid(), prof_id: 'moi', eleve_id: p_eleve, a_dire: d, a_demander: q, a_transmettre: t, traite: !!p_traite });
+      return null; },
     accueil_chiffres() {
       const jp = iso => new Date(iso).toLocaleDateString('sv', { timeZone: 'Europe/Paris' }), auj = jp(new Date());
       const duJour = DB.cours.filter(c => !c.annule && jp(c.debut) === auj), ids = new Set(duJour.map(c => c.id));
