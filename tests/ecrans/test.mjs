@@ -949,11 +949,17 @@ await onglet('accueil'); await w(500);
 // Personnaliser : masquer le pense-bête, remonter l'agenda
 await clic('#ac-perso'); await w(300);
 await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
-await page.$eval('[data-ac-haut="agenda"]', b => b.click()); await w(400);
+await page.$eval('[data-ac-poignee="agenda"]', b => b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))); await w(400);
 const reg = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')));
 ok('personnaliser : blocs masqués et ordre gardés (sur l’appareil en mode test)', reg && reg.accueil.find(b => b.id === 'pense').on === false && reg.accueil.findIndex(b => b.id === 'agenda') < reg.accueil.findIndex(b => b.id === 'remplacements') && !(await page.$('#ac-pense')));
 await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
-await page.$eval('[data-ac-haut="agenda"]', b => b.click()); await w(300); await page.$eval('[data-ac-on="edt"]', c => c.click()); await w(300);
+await page.$eval('[data-ac-poignee="agenda"]', b => b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))); await w(300); await page.$eval('[data-ac-on="edt"]', c => c.click()); await w(300);
+// Glisser-déposer : on tire la poignée « Chiffres du jour » sous « Raccourcis »
+{ const pos = sel => page.$eval(sel, e => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  const a = await pos('[data-ac-poignee="chiffres"]'), b = await pos('[data-ac-poignee="raccourcis"]');
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x, (a.y + b.y) / 2, { steps: 4 }); await page.mouse.move(b.x, b.y + 14, { steps: 6 }); await page.mouse.up(); await w(600);
+  const o = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil.map(x => x.id));
+  ok('personnaliser : faire glisser la poignée change l’ordre des blocs', o.indexOf('chiffres') > o.indexOf('raccourcis'), o.join()); }
 await clic('#ac-raz'); await w(400);
 ok('personnaliser : « Rétablir par défaut » remet tous les blocs dans l’ordre d’origine', await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil; return r.map(b => b.id).join() === 'chiffres,raccourcis,edt,cahiers,bulletins,remplacements,agenda,pense' && r.every(b => b.on); }));
 await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
@@ -1205,7 +1211,7 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   await page.$eval('#p-n-actives', e => { e.checked = false; }); await rens('#p-n-debut', '20:00'); await rens('#p-n-fin', '06:30'); await page.$eval('[data-p-jour="3"]', e => { e.checked = true; }); await clic('#p-n-ok'); await w(400);
   ok('préférences : plage de repos et jours enregistrés', await page.evaluate(() => { const r = __DB.reglages_notifications[0]; return r && r.actives === false && r.plage_debut === '20:00' && r.plage_fin === '06:30' && r.jours_repos.includes(3) && r.jours_repos.includes(6); }), await texte());
   await clic('#p-accueil'); await w(500);
-  ok('préférences : « Personnaliser l’accueil » ouvre l’accueil avec son panneau', await page.evaluate(() => S.tab === 'accueil' && !!document.querySelector('#ac-raz') && !!document.querySelector('[data-ac-haut]')), await texte());
+  ok('préférences : « Personnaliser l’accueil » ouvre l’accueil avec son panneau', await page.evaluate(() => S.tab === 'accueil' && !!document.querySelector('#ac-raz') && !!document.querySelector('[data-ac-poignee]')), await texte());
   await page.evaluate(() => { window.__LCAuth.compte = null; }); await onglet('trombinoscope'); await onglet('preferences');
   ok('préférences (démo, sans compte) : notifications indisponibles, accessibilité gardée sur l’appareil sans erreur', /mode démo/.test(await texte()) && !(await page.$('#p-n-ok')), await texte());
   await clic('#p-ok'); await w(300);
