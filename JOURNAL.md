@@ -398,3 +398,7 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 
 ## 2026-12-08 — Migrations 0033 à 0036 installées sur le projet de test
 - Installées dans l'éditeur SQL de `luqman-campus-dev` (succès) et vérifiées : 3 fonctions, colonne `devoirs_minutes`, table `fiches_parents` avec sa politique, repère de 60 min en place.
+
+## 2026-12-09 — Accueil : l'ordre des blocs se règle en glissant
+- Dans « Personnaliser l'accueil », les flèches ↑ ↓ sont remplacées par une poignée ⋮⋮ qu'on fait glisser (souris, doigt, stylet) ; le bloc suit le pointeur et l'ordre est enregistré au lâcher. Clavier conservé : poignée, puis flèches ↑ et ↓ (accessibilité).
+- Pas de migration. Cache SW v46. Tests écrans 434/434 (nouveau test de glisser-déposer).

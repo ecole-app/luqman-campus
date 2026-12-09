@@ -19,6 +19,10 @@
     .ac-liste { list-style:none; margin:0; padding:0; } .ac-liste li { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:7px 0; border-bottom:1px solid var(--filet); font-size:14px; } .ac-liste li:last-child { border-bottom:0; }
     .ac-liste .ac-quand { min-width:120px; color:var(--doux); font-size:13px; } .ac-liste .ac-sp { flex:1 1 160px; }
     .ac-perso { background:#faf7ef; border:1px solid var(--filet); border-radius:12px; padding:12px; margin-bottom:14px; } .ac-perso li { display:flex; align-items:center; gap:8px; padding:5px 0; }
+    .ac-poignee { margin-left:auto; flex:none; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; border:1px solid var(--filet); background:#fff; color:var(--doux); border-radius:8px; min-width:40px; min-height:36px; font-size:18px; line-height:1; letter-spacing:-2px; font-family:inherit; }
+    .ac-poignee:hover, .ac-poignee:focus-visible { color:var(--texte); border-color:var(--sarcelle); } .ac-poignee:active { cursor:grabbing; }
+    .ac-perso li.ac-glisse { background:#fff; box-shadow:0 4px 14px rgba(0,0,0,.18); border-radius:8px; outline:2px solid var(--sarcelle); position:relative; z-index:2; } .ac-perso li.ac-glisse .ac-poignee { cursor:grabbing; }
+    html.lc-sombre .ac-poignee, html.lc-sombre .ac-perso li.ac-glisse { background:var(--carte); }
     .ac-postit { background:#fff3a8; border-radius:4px 4px 14px 4px; padding:10px 12px 6px; box-shadow:0 8px 14px -8px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.15); transform:rotate(-.6deg); max-width:560px; }
     .ac-postit textarea.ac-pense { background:transparent !important; border:0 !important; box-shadow:none !important; outline:none; resize:vertical; color:#3b3200; line-height:1.5; padding:2px !important; }
     .ac-postit textarea.ac-pense::placeholder { color:#8a7a2a; }
@@ -253,9 +257,9 @@
 
   const panneauPerso = () => {
     const l = blocs();
-    return `<div class="ac-perso"><h3>Personnaliser l’accueil</h3><p class="doux">Cochez les blocs à afficher et changez leur ordre avec ↑ et ↓. ${A.reg && A.reg.local ? 'Sans connexion, ce réglage reste sur cet appareil.' : 'Ce réglage suit votre compte : même accueil sur téléphone et sur ordinateur.'}</p>
+    return `<div class="ac-perso"><h3>Personnaliser l’accueil</h3><p class="doux">Cochez les blocs à afficher et faites glisser la poignée ⋮⋮ pour changer leur ordre (au clavier : poignée, puis flèches ↑ et ↓). ${A.reg && A.reg.local ? 'Sans connexion, ce réglage reste sur cet appareil.' : 'Ce réglage suit votre compte : même accueil sur téléphone et sur ordinateur.'}</p>
       <ul class="ac-liste">${l.map((b, i) => `<li><label><input type="checkbox" data-ac-on="${b.id}" ${b.on ? 'checked' : ''}> ${esc(BLOCS[b.id][0])}</label>
-        <span style="margin-left:auto"><button class="b sec ac-mini" data-ac-haut="${b.id}" ${i === 0 ? 'disabled' : ''} aria-label="Monter">↑</button> <button class="b sec ac-mini" data-ac-bas="${b.id}" ${i === l.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button></span></li>`).join('')}</ul>
+        <button type="button" class="ac-poignee" data-ac-poignee="${b.id}" title="Glisser pour déplacer" aria-label="Déplacer « ${esc(BLOCS[b.id][0])} » (position ${i + 1} sur ${l.length}) : glisser, ou flèches haut et bas">⋮⋮</button></li>`).join('')}</ul>
       <div class="barre"><button class="b sec ac-mini" id="ac-raz">Rétablir l’ordre et les blocs par défaut</button></div>
       <h3 style="margin-top:12px">Agenda de mon téléphone</h3><p class="doux">Télécharge votre emploi du temps au format iCal (fichier .ics) : ouvrez-le avec l’agenda de votre téléphone. Il contient les matières, classes et salles, pas de noms d’élèves.</p>
       <div class="barre"><select id="ac-ics-duree"><option value="semaine">La semaine affichée</option><option value="mois">Les 4 prochaines semaines</option><option value="annee">Jusqu’à la fin de l’année</option></select><button class="b sec" id="ac-ics">Télécharger (.ics)</button></div></div>`;
@@ -289,9 +293,31 @@
     const pb = $('#ac-perso'); if (pb) pb.onclick = () => { garderPense(); A.perso = !A.perso; refaire(); };
     const maj = async nouv => { garderPense(); A.reg.accueil = nouv; await sauver_reglages(); refaire(); };
     document.querySelectorAll('[data-ac-on]').forEach(x => x.onchange = () => maj(blocs().map(b => b.id === x.dataset.acOn ? { id: b.id, on: x.checked } : b)));
-    const deplacer = (id, sens) => { const l = blocs(), i = l.findIndex(b => b.id === id), j = i + sens; if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; maj(l); };
-    document.querySelectorAll('[data-ac-haut]').forEach(x => x.onclick = () => deplacer(x.dataset.acHaut, -1));
-    document.querySelectorAll('[data-ac-bas]').forEach(x => x.onclick = () => deplacer(x.dataset.acBas, 1));
+    // Ordre des blocs : on glisse la poignée (souris, doigt, stylet) ; au clavier, flèches haut/bas sur la poignée
+    const garderFocus = async (id, p) => { await p; const h = document.querySelector(`[data-ac-poignee="${id}"]`); if (h) h.focus(); };
+    const deplacer = (id, sens) => { const l = blocs(), i = l.findIndex(b => b.id === id), j = i + sens; if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; garderFocus(id, maj(l)); };
+    document.querySelectorAll('[data-ac-poignee]').forEach(h => {
+      h.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); deplacer(h.dataset.acPoignee, e.key === 'ArrowUp' ? -1 : 1); } });
+      h.addEventListener('pointerdown', e => {
+        if (e.button) return; e.preventDefault();
+        const li = h.closest('li'), ul = li.parentNode, ids0 = [...ul.querySelectorAll('[data-ac-poignee]')].map(x => x.dataset.acPoignee).join();
+        li.classList.add('ac-glisse'); try { h.setPointerCapture(e.pointerId); } catch (_) {}
+        const bouger = ev => {
+          const y = ev.clientY; let avant = null;
+          for (const r of ul.children) { if (r === li) continue; const b = r.getBoundingClientRect(); if (y < b.top + b.height / 2) { avant = r; break; } }
+          if (li.nextElementSibling !== avant) ul.insertBefore(li, avant);
+        };
+        const fin = ev => {
+          h.removeEventListener('pointermove', bouger); h.removeEventListener('pointerup', fin); h.removeEventListener('pointercancel', fin);
+          try { h.releasePointerCapture(e.pointerId); } catch (_) {}
+          li.classList.remove('ac-glisse');
+          const ids = [...ul.querySelectorAll('[data-ac-poignee]')].map(x => x.dataset.acPoignee);
+          if (ev.type === 'pointercancel' || ids.join() === ids0) { if (ids.join() !== ids0) refaire(); return; }
+          const parId = Object.fromEntries(blocs().map(b => [b.id, b])); garderFocus(h.dataset.acPoignee, maj(ids.map(id => parId[id])));
+        };
+        h.addEventListener('pointermove', bouger); h.addEventListener('pointerup', fin); h.addEventListener('pointercancel', fin);
+      });
+    });
     const ps = $('#ac-pense'); if (ps) { let tm = null; const etat = t => { const e = $('#ac-pense-etat'); if (e) e.textContent = t; };
       const sauver = async () => { clearTimeout(tm); if (!A.reg) return; A.reg.pense = ps.value.slice(0, 3000); etat('Enregistrement…'); const r = await sauver_reglages(); etat(r ? (A.reg.local ? 'Gardé sur cet appareil (mode test).' : 'Enregistré ✓') : 'Échec de l’enregistrement.'); };
       ps.addEventListener('input', () => { etat('…'); clearTimeout(tm); tm = setTimeout(sauver, 900); }); ps.addEventListener('blur', () => { if (tm) sauver(); }); }
