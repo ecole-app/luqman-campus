@@ -142,5 +142,11 @@ revoke all on public.responsables_legaux, public.eleve_responsables, public.regl
 revoke execute on function public.responsable_visible(uuid), public.lier_responsable(uuid, uuid, text, boolean, boolean, boolean), public.responsables_eleve(uuid),
   public.notifications_autorisees(uuid, timestamptz), public.annuaire_equipe() from anon;
 
+-- ---- Étape 15 ----
+revoke all on public.justifications_familles from anon;
+revoke execute on function public.mes_enfants(), public.famille_edt(uuid, date, date), public.famille_notes(uuid), public.famille_vie_scolaire(uuid),
+  public.famille_carnet(uuid), public.famille_bulletins(uuid), public.famille_bulletin(uuid, uuid), public.famille_accueil(uuid),
+  public.justifications_en_attente(), public.traiter_justifications(uuid[], boolean, text) from anon;
+
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;

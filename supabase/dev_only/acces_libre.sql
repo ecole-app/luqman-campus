@@ -164,5 +164,11 @@ grant select, insert, update, delete on public.responsables_legaux, public.eleve
 grant execute on function public.responsable_visible(uuid), public.lier_responsable(uuid, uuid, text, boolean, boolean, boolean), public.responsables_eleve(uuid),
   public.notifications_autorisees(uuid, timestamptz), public.annuaire_equipe() to anon;
 
+-- ---- Étape 15 : espace familles (aperçu de la direction sans connexion ; justifications vues par la vie scolaire) ----
+grant select on public.justifications_familles to anon;
+grant execute on function public.mes_enfants(), public.famille_edt(uuid, date, date), public.famille_notes(uuid), public.famille_vie_scolaire(uuid),
+  public.famille_carnet(uuid), public.famille_bulletins(uuid), public.famille_bulletin(uuid, uuid), public.famille_accueil(uuid),
+  public.justifications_en_attente(), public.traiter_justifications(uuid[], boolean, text) to anon;
+
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

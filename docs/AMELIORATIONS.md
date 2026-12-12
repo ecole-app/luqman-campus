@@ -29,7 +29,9 @@ Légende : **[A]** à faire d'abord (petit, utile) · **[B]** utile, plus gros �
 - **[C]** Test sur un vrai téléphone (iPhone et Android) : jamais fait, seulement des tests automatiques.
 
 ## 5. Phase 2 (espace familles et élèves)
-- Comptes élèves et parents, consentements (photos), information des familles.
+- ~~Comptes parents et espace parents en lecture~~ (étape 15, 12-12-2026) : accueil, emploi du temps, cahier de textes, notes publiées, absences avec justification en ligne, carnet avec « vu », bulletins publiés, aperçu de la direction.
+- Restes de l'étape 15 : un parent qui a déjà un compte du personnel (adresse déjà utilisée) ne peut pas recevoir l'accès parent sur ce compte ; fichiers joints du cahier de textes non téléchargeables par les parents ; agenda de l'établissement (vacances, réunions) non montré aux familles ; prévenir d'une absence à venir ; thème et taille du texte (Préférences) non proposés aux parents ; badge du nombre de justifications en attente pour la vie scolaire ; comptes parents à couper automatiquement au départ de l'élève ; bulletin d'une période passée recalculé avec la classe actuelle si l'élève a changé de classe ; liens d'accès envoyés par courriel plutôt qu'affichés (quand la messagerie du collège sera branchée).
+- Comptes élèves, consentements (photos), information des familles.
 - Dépôt de copies par les élèves, passation des QCM (la banque existe, pas la passation).
 - Communication : casier numérique, informations et sondages, discussions, rendez-vous choisis par les familles.
 - Envoi réel des notifications (voir 3).

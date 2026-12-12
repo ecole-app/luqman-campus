@@ -1,6 +1,8 @@
 // Luqmân Campus — fonction serveur « gerer-comptes » (Supabase Edge Function).
-// Actions réservées à l'administration (direction, administrateur, gestionnaire), avec double authentification :
+// Actions réservées à l'administration (direction, administrateur, gestionnaire), avec double authentification ;
+// pour les comptes parents (étape 15) : le CPE crée l'accès, donne un lien, réactive ; la vie scolaire peut couper l'accès :
 //   inviter            { email, nom, prenom, roles }  → crée le compte et renvoie un lien d'invitation à transmettre
+//   inviter_parent     { responsable_id }            → crée l'accès parent d'un responsable légal (adresse de sa fiche)
 //   lien_mot_de_passe  { user_id }                   → renvoie un lien pour choisir un nouveau mot de passe
 //   desactiver         { user_id }                   → bannit le compte (coupe les sessions) et le passe inactif
 //   reactiver          { user_id }                   → lève le bannissement et le repasse actif
@@ -69,6 +71,21 @@ Deno.serve(async (req) => {
       return repondre(200, { ok: true, user_id: lien.user.id, lien: lien.properties.action_link });
     }
 
+    if (action === 'inviter_parent') {
+      const resp = String(corps.responsable_id ?? '');
+      if (!UUID.test(resp)) return repondre(400, { erreur: 'Responsable inconnu.' });
+      if (!(await autorise(null))) return repondre(403, { erreur: 'Vous n\'avez pas le droit de créer cet accès.' });
+      const { data: inf, error: ei } = await moi.rpc('infos_invitation_parent', { p_resp: resp });
+      if (ei || !inf) return repondre(400, { erreur: ei?.message ?? 'Responsable introuvable.' });
+      const email = String(inf.email ?? '').trim().toLowerCase();
+      if (!EMAIL.test(email)) return repondre(400, { erreur: 'Adresse électronique du responsable invalide.' });
+      const { data: lien, error } = await admin.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo: APPLI } });
+      if (error || !lien?.user) return repondre(400, { erreur: error?.message?.includes('already') ? 'Un compte existe déjà avec cette adresse : utilisez une autre adresse pour ce responsable.' : 'Création du compte impossible.' });
+      const { error: ep } = await moi.rpc('creer_compte_parent', { p_id: lien.user.id, p_resp: resp });
+      if (ep) { await admin.auth.admin.deleteUser(lien.user.id); return repondre(400, { erreur: ep.message }); }
+      return repondre(200, { ok: true, user_id: lien.user.id, lien: lien.properties.action_link });
+    }
+
     const cible = String(corps.user_id ?? '');
     if (!UUID.test(cible)) return repondre(400, { erreur: 'Compte inconnu.' });
     if (!['lien_mot_de_passe', 'desactiver', 'reactiver', 'reinitialiser_2fa'].includes(action)) return repondre(400, { erreur: 'Action inconnue.' });
@@ -84,7 +101,7 @@ Deno.serve(async (req) => {
     }
     if (action === 'desactiver' || action === 'reactiver') {
       const actif = action === 'reactiver';
-      const { error: ea } = await moi.from('profils').update({ actif }).eq('id', cible);   // droits vérifiés par la base, inscrit au journal
+      const { error: ea } = await moi.rpc('passer_compte_actif', { p_cible: cible, p_actif: actif });   // droits vérifiés par la base, inscrit au journal
       if (ea) return repondre(403, { erreur: ea.message });
       const { error } = await admin.auth.admin.updateUserById(cible, { ban_duration: actif ? 'none' : '876000h' });
       if (error) return repondre(500, { erreur: 'Compte passé ' + (actif ? 'actif' : 'inactif') + ', mais le bannissement a échoué : réessayez.' });

@@ -545,7 +545,7 @@
       <td class="c">${m.appreciations}/${s.eleves}</td><td><div class="barre-prog"><i style="width:${pc(m.appreciations, s.eleves)}%"></i></div></td><td class="c">${m.elements ? '✓' : '<span class="tag err">manquants</span>'}</td></tr>`).join('');
     const total = s.matieres.reduce((a, m) => a + m.appreciations, 0), attendu = s.matieres.length * s.eleves;
     const actions = estAdm() ? `<div class="barre">${s.statut === 'ouvert' ? '<button class="b" data-statut="valide">✔ Valider les bulletins (fige les saisies)</button>' : '<button class="b sec" data-statut="ouvert">↺ Rouvrir la saisie</button>'}
-      ${s.statut === 'valide' ? '<button class="b" data-statut="publie">Publier (prêt pour les familles)</button>' : ''}<span class="petit">L’espace familles ouvrira en phase 2 : « publié » prépare cette diffusion.</span></div>` : '';
+      ${s.statut === 'valide' ? '<button class="b" data-statut="publie">Publier (prêt pour les familles)</button>' : ''}<span class="petit">« Publié » : les parents voient le bulletin si le réglage « Bulletins visibles par les familles » est ouvert (Espace familles › Réglages).</span></div>` : '';
     return `<div class="stat"><span>Appréciations des matières : <strong>${total}/${attendu}</strong></span><span>Appréciations générales : <strong>${s.generales}/${s.eleves}</strong></span></div>${actions}
       <div class="tablewrap"><table class="bu-suivi"><tr><th>Matière</th><th>Appréciations</th><th></th><th>Éléments du programme</th></tr>${lignes}</table></div>`;
   }

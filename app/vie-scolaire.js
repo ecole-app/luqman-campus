@@ -606,7 +606,7 @@
     }
     dessinerBase();
   };
-  document.addEventListener('click', e => { const b = e.target.closest('#nav button'); if (b && LOAD[b.dataset.k]) V['pret_' + b.dataset.k] = false; }, true);
+  document.addEventListener('click', e => { const b = e.target.closest('#nav button'), k = b && (b.dataset.k || b.dataset.m || b.dataset.t); if (k && LOAD[k]) V['pret_' + k] = false; }, true);
   const aller = k => { S.tab = k; S.message = null; V['pret_' + k] = false; dessiner(); };
 
   window.LCVS = { V, LOAD, insererOnglet, aller, outils: { heure, jourParis, jourFr, nomEleve, eleveParId, lire, ecrire, estReseau, rpc, refaire, lienFiche, LIBELLE, STATUTS, TYPES_OBS, ECHELLE, TYPES_PREVUE, heuresTxt, chargerCours, STATUTS_PUN } };

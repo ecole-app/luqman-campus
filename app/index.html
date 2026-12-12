@@ -127,17 +127,22 @@ const dire = (t, m) => { S.message = { t, m }; };
 // Menu (visuel final, comme la démo) : une rangée principale avec les écrans les plus utilisés, puis « Tout » pour le reste.
 // Sous la rangée principale, les autres onglets de la même rubrique (ex. Notes → Compétences, Bulletins, Conseil…).
 const RUBRIQUES = [['Accueil', ['accueil', 'agenda', 'planning']],
-  ['Vie scolaire', ['appel', 'suivi', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'remplacements', 'rencontres']],
+  ['Vie scolaire', ['appel', 'suivi', 'justifs', 'fiche', 'pun', 'incidents', 'tel', 'infirmerie', 'tdb', 'remplacements', 'rencontres']],
   ['Élèves et classes', ['eleves', 'classes', 'resultats', 'stages', 'groupes', 'trombinoscope', 'responsables', 'calendrier', 'edt']],
   ['Notes et bulletins', ['notes', 'competences', 'appreciations', 'parents', 'bulletins', 'conseil', 'recap']],
   ['Pédagogie', ['pedagogie', 'rendus', 'ressources', 'qcm', 'visas', 'carnet']],
-  ['Administration', ['matieres', 'import', 'export', 'services', 'comptes', 'conservation', 'preferences', 'compte']]];
+  ['Administration', ['matieres', 'import', 'export', 'services', 'comptes', 'conservation', 'preferences', 'compte']],
+  ['Espace familles', ['f-accueil', 'f-edt', 'f-cahier', 'f-notes', 'f-vs', 'f-carnet', 'f-bulletins', 'f-reglages']]];
 const rubriqueDe = k => { const i = RUBRIQUES.findIndex(r => r[1].includes(k)); return i < 0 ? RUBRIQUES.length - 1 : i; };
 // [clé, libellé, rubrique couverte] : une clé « @n » ouvre le premier onglet disponible de la rubrique n.
 const PRINCIPAUX = [['accueil', 'Accueil', 0], ['appel', 'Appel'], ['tel', 'Téléphones'], ['@1', 'Vie scolaire', 1], ['notes', 'Notes', 3], ['appreciations', 'Appréciations'],
   ['edt', 'Emploi du temps'], ['pedagogie', 'Mon espace', 4], ['eleves', 'Élèves', 2], ['@5', 'Administration', 5]];
 const NAV = { tout: false };
+// Compte « parent » seulement : une seule rangée, celle de l'espace familles (pas de « Tout »).
+const PRINCIPAUX_FAMILLE = [['f-accueil', 'Accueil'], ['f-edt', 'Emploi du temps'], ['f-cahier', 'Cahier de textes'], ['f-notes', 'Notes'], ['f-vs', 'Absences'], ['f-carnet', 'Carnet'], ['f-bulletins', 'Bulletins'], ['compte', 'Mon compte']];
+const modeFamille = () => ONGLETS.length > 0 && ONGLETS.every(o => o[0].startsWith('f-') || o[0] === 'compte');
 function principaux() {
+  if (modeFamille()) return PRINCIPAUX_FAMILLE.filter(([k]) => ONGLETS.some(o => o[0] === k));
   const dispo = new Set(ONGLETS.map(o => o[0]));
   return PRINCIPAUX.filter(([k, , r]) => k[0] === '@' ? ONGLETS.some(o => rubriqueDe(o[0]) === r && !PRINCIPAUX.some(p => p[0] === o[0])) : dispo.has(k));
 }
@@ -147,11 +152,11 @@ function principalActif(tab) {
   return p ? p[0] : null;
 }
 function dessinerNav() {
-  const actif = principalActif(S.tab), cur = rubriqueDe(S.tab), pres = ONGLETS.map(o => rubriqueDe(o[0]));
+  const actif = principalActif(S.tab), cur = rubriqueDe(S.tab), fam = modeFamille(), pres = ONGLETS.map(o => fam ? -1 : rubriqueDe(o[0]));
   const freres = ONGLETS.filter((o, j) => pres[j] === cur);
   const lp = principaux().map(([k, l]) => `<button class="rub ${k === actif ? 'on' : ''}" data-m="${k}" ${k === actif ? 'aria-current="page"' : ''}>${l}</button>`).join('');
   const tout = RUBRIQUES.map((r, i) => { const l = ONGLETS.filter(o => rubriqueDe(o[0]) === i); return l.length ? `<div><h4>${r[0]}</h4>${l.map(([k, t]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''; }).join('');
-  $('#nav').innerHTML = `<div class="ng"><div class="ng-l">${lp}</div><button class="rub nav-plus ${NAV.tout ? 'ouvert' : ''}" id="nav-tout" aria-expanded="${NAV.tout}" aria-controls="nav-panneau">Tout ▾</button></div>
+  $('#nav').innerHTML = `<div class="ng"><div class="ng-l">${lp}</div><button class="rub nav-plus ${NAV.tout ? 'ouvert' : ''}" id="nav-tout" aria-expanded="${NAV.tout}" aria-controls="nav-panneau" ${fam ? 'hidden' : ''}>Tout ▾</button></div>
     <div class="nt" ${freres.length > 1 ? '' : 'data-seul="1"'}>${ONGLETS.map(([k, l], j) => `<button data-k="${k}" class="${S.tab === k ? 'on' : ''}" ${pres[j] === cur && freres.length > 1 ? '' : 'hidden'}>${l}</button>`).join('')}</div>
     <div class="nav-panneau" id="nav-panneau" ${NAV.tout ? '' : 'hidden'}>${tout}</div>`;
   const aller = k => { S.tab = k; S.message = null; NAV.tout = false; dessiner(); };
@@ -336,14 +341,14 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>
-<script src="vie-scolaire.js?v=5"></script>
+<script src="vie-scolaire.js?v=6"></script>
 <script src="vie-scolaire-2.js?v=6"></script>
 <script src="vie-scolaire-3.js?v=2"></script>
-<script src="notes.js?v=8"></script>
+<script src="notes.js?v=9"></script>
 <script src="appr-textes.js"></script>
 <script src="../correcteur/regles.js"></script>
 <script src="../correcteur/correcteur.js"></script>
-<script src="bulletins.js?v=8"></script>
+<script src="bulletins.js?v=9"></script>
 <script src="notes-bulletins.js?v=1"></script>
 <script src="conseil.js?v=2"></script>
 <script src="edt.js?v=3"></script>
@@ -352,7 +357,8 @@ if ('serviceWorker' in navigator) {
 <script src="pedagogie-2.js?v=1"></script>
 <script src="suivi-eleves.js?v=1"></script>
 <script src="fiches-parents.js"></script>
-<script src="annuaires.js?v=1"></script>
-<script src="connexion.js?v=2"></script>
+<script src="annuaires.js?v=2"></script>
+<script src="familles.js"></script>
+<script src="connexion.js?v=3"></script>
 </body>
 </html>
