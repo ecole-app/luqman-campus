@@ -596,7 +596,7 @@
     const mien = monEns();
     return `<div class="barre" id="n-outils"><button class="b sec" id="o-histo">🕘 Historique</button>
       ${mien ? `<button class="b sec" id="o-csv">⬆ Importer un CSV</button><button class="b sec" id="o-copie">⧉ Copier vers une autre classe</button><button class="b sec" id="o-pub">📚 Publier dans la bibliothèque</button>
-      <label class="petit"><input type="checkbox" id="o-fam" ${ev.visible_familles ? 'checked' : ''}> Publiée aux familles <span title="L’espace élèves et parents arrive en phase 2 : ce réglage est préparé.">(à venir)</span></label>` : ''}</div><div id="n-panneau"></div>`;
+      <label class="petit"><input type="checkbox" id="o-fam" ${ev.visible_familles ? 'checked' : ''}> Publiée aux familles <span class="doux" title="Les parents voient la note de leur enfant dès que la direction a ouvert l’espace familles.">(espace familles)</span></label>` : ''}</div><div id="n-panneau"></div>`;
   }
   const panneau = h => { const el = $('#n-panneau'); if (el) el.innerHTML = h; return el; };
   const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -679,7 +679,7 @@
     const fam = $('#o-fam'); if (fam) fam.onchange = async () => {
       const r = await sb.from('evaluations').update({ visible_familles: fam.checked }).eq('id', ev.id);
       if (r.error) { fam.checked = !fam.checked; dire('err', estReseau(r.error) ? 'Pas de connexion : réglage non enregistré.' : r.error.message); return refaire(); }
-      ev.visible_familles = fam.checked; dire('ok', fam.checked ? 'Marquée « publiée aux familles » (visible dès l’ouverture de l’espace familles).' : 'Retirée de la publication aux familles.'); refaire();
+      ev.visible_familles = fam.checked; dire('ok', fam.checked ? 'Publiée aux familles : les parents voient la note de leur enfant (si l’espace familles est ouvert).' : 'Retirée de la publication aux familles.'); refaire();
     };
   }
 

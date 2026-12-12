@@ -118,7 +118,7 @@
   // =====================================================================
   // 2) Responsables légaux
   // =====================================================================
-  const RS = { classe: '', eleve: '', liste: [], erreur: '', form: null, err: '', confirmer: '', droits: null };
+  const RS = { classe: '', eleve: '', liste: [], erreur: '', form: null, err: '', confirmer: '', droits: null, lien: null, confAcces: '' };
   A14.RS = RS;
   async function chargerResp() {
     await O.chargerBase();
@@ -130,12 +130,30 @@
     const d = await sb.rpc('mes_droits_vie_scolaire'); RS.droits = d.error ? { vie_scolaire: false } : d.data;
   }
   const peutEcrire = () => !!(RS.droits && (RS.droits.vie_scolaire || RS.droits.admin));
+  // Accès parent (espace familles) pour un responsable qui a l'autorité parentale et une adresse. Le CPE et la direction le créent,
+  // donnent un lien de connexion ou le réactivent (un lien permet d'ouvrir la session du parent) ; la vie scolaire peut le couper.
+  const estCpe = () => !!(RS.droits && (RS.droits.cpe || RS.droits.admin));
+  function acces(r) {
+    const etat = r.compte ? `<span class="tag ${r.compte.actif ? 'ok' : ''}">${r.compte.actif ? 'Accès parent actif' : 'Accès parent désactivé'}</span>` : '';
+    if (!peutEcrire()) return etat ? `<div>${etat}</div>` : '';
+    const b = (act, l) => `<button class="an-mini" data-r-cpt="${act}" data-id="${esc(r.compte.id)}" data-nom="${esc(r.prenom + ' ' + r.nom)}">${l}</button>`;
+    if (r.compte) return `<div class="r-acces">${etat}
+      ${r.compte.actif ? `${estCpe() ? b('lien_mot_de_passe', 'Nouveau lien de connexion') : ''} ${b('desactiver', RS.confAcces === r.compte.id ? 'Confirmer : couper l’accès' : 'Désactiver l’accès')}`
+        : estCpe() ? b('reactiver', 'Réactiver l’accès') : '<small class="doux">Le CPE ou la direction peut le réactiver.</small>'}</div>`;
+    if (!r.autorite_parentale) return '';
+    if (!r.email) return '<div><small class="doux">Ajoutez son adresse électronique pour lui créer un accès à l’espace familles.</small></div>';
+    return estCpe() ? `<div><button class="an-mini" data-r-inviter="${esc(r.responsable_id)}" data-nom="${esc(r.prenom + ' ' + r.nom)}">Créer l’accès parent</button></div>`
+      : '<div><small class="doux">Accès à l’espace familles : à créer par le CPE ou la direction.</small></div>';
+  }
   function vueResp() {
     const f = RS.form;
     const lignes = RS.liste.map(r => `<div class="an-ligne"><b>${esc(r.nom)} ${esc(r.prenom)}</b> <span class="tag">${esc(LIENS_RESP[r.lien] || r.lien)}</span>
       ${r.principal ? '<span class="tag ok">Principal</span>' : ''}${r.autorite_parentale ? '' : '<span class="tag">Sans autorité parentale</span>'}${r.contact_urgence ? '<span class="tag err">Contact d’urgence</span>' : ''}
       <small>${r.telephone ? 'Tél. ' + esc(r.telephone) : ''}${r.telephone2 ? ' · ' + esc(r.telephone2) : ''}${r.email ? ' · ' + esc(r.email) : ''}${r.adresse ? ' · ' + esc(r.adresse) : ''}</small>
-      ${peutEcrire() ? `<button class="an-mini" data-r-modif="${esc(r.responsable_id)}">Modifier</button> <button class="an-mini" data-r-delier="${esc(r.lien_id)}">${RS.confirmer === r.lien_id ? 'Confirmer le retrait' : 'Retirer le lien'}</button>` : ''}</div>`).join('');
+      ${peutEcrire() ? `<button class="an-mini" data-r-modif="${esc(r.responsable_id)}">Modifier</button> <button class="an-mini" data-r-delier="${esc(r.lien_id)}">${RS.confirmer === r.lien_id ? 'Confirmer le retrait' : 'Retirer le lien'}</button>` : ''}
+      ${acces(r)}</div>`).join('');
+    const lienBox = RS.lien ? `<div class="msg ok"><strong>${esc(RS.lien.titre)}</strong><br>Transmettez ce lien au parent (en main propre ou par la messagerie de l’établissement). Il ne sert qu’une fois et expire au bout d’une durée limitée. Ne le publiez nulle part.
+      <p class="lien-copie" id="r-lien">${esc(RS.lien.url)}</p><button class="an-mini" id="r-copier">Copier le lien</button> <button class="an-mini" id="r-lien-fermer">Fermer</button></div>` : '';
     const form = f ? `<div class="an-form"><h3>${f.id ? 'Modifier le responsable' : 'Nouveau responsable'}</h3>${RS.err ? `<div class="msg err">${esc(RS.err)}</div>` : ''}
       <div class="an-grid">
         <label>Nom<input data-f="nom" maxlength="80" value="${esc(f.nom)}"></label><label>Prénom<input data-f="prenom" maxlength="80" value="${esc(f.prenom)}"></label>
@@ -149,7 +167,7 @@
       <div class="an-grid"><label>Classe<select id="r-classe">${classesTri().map(c => `<option value="${esc(c.id)}" ${c.id === RS.classe ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
       <label>Élève<select id="r-eleve">${elevesDe(RS.classe).map(e => `<option value="${esc(e.id)}" ${e.id === RS.eleve ? 'selected' : ''}>${esc(nomEl(e))}</option>`).join('')}</select></label></div>
       <p class="doux">Coordonnées réservées à la vie scolaire et au professeur principal de la classe. Ne pas communiquer.</p>
-      ${RS.erreur ? `<div class="msg err">${esc(RS.erreur)}</div>` : ''}${lignes || '<p class="doux">Aucun responsable enregistré pour cet élève.</p>'}
+      ${RS.erreur ? `<div class="msg err">${esc(RS.erreur)}</div>` : ''}${lienBox}${lignes || '<p class="doux">Aucun responsable enregistré pour cet élève.</p>'}
       ${peutEcrire() && RS.eleve && !f ? '<button id="r-nouveau">Ajouter un responsable</button>' : ''}${form}</div>`;
   }
   const lireForm = () => {
@@ -170,6 +188,25 @@
       if (RS.confirmer !== b.dataset.rDelier) { if (RS.form) lireForm(); RS.confirmer = b.dataset.rDelier; return refaire(); }
       RS.confirmer = ''; const r = await sb.from('eleve_responsables').delete().eq('id', b.dataset.rDelier);
       dire(r.error ? 'err' : 'ok', r.error ? erreurMsg(r.error) : 'Lien retiré.'); await rech(); });
+    const fonction = async corps => {
+      const { data, error } = await sb.functions.invoke('gerer-comptes', { body: corps });
+      if (!error) return data;
+      let m = error.message || 'Erreur'; try { const j = await error.context.json(); m = j.erreur || m; } catch { /* rien */ }
+      dire('err', /fetch|network/i.test(m) ? 'Pas de connexion : réessayez quand le réseau revient.' : m); return null;
+    };
+    document.querySelectorAll('[data-r-inviter]').forEach(b => b.onclick = async () => {
+      b.disabled = true; const r = await fonction({ action: 'inviter_parent', responsable_id: b.dataset.rInviter });
+      if (r) { RS.lien = { titre: `Lien d’accès à l’espace familles pour ${b.dataset.nom}`, url: r.lien }; dire('ok', `Accès parent créé pour ${b.dataset.nom}.`); }
+      await rech(); });
+    document.querySelectorAll('[data-r-cpt]').forEach(b => b.onclick = async () => {
+      const act = b.dataset.rCpt, id = b.dataset.id;
+      if (act === 'desactiver' && RS.confAcces !== id) { RS.confAcces = id; return refaire(); }
+      RS.confAcces = ''; b.disabled = true; const r = await fonction({ action: act, user_id: id });
+      if (r && act === 'lien_mot_de_passe') { RS.lien = { titre: `Nouveau lien de connexion pour ${b.dataset.nom}`, url: r.lien }; dire('ok', 'Lien créé.'); }
+      else if (r) dire('ok', act === 'desactiver' ? `Accès de ${b.dataset.nom} désactivé (sessions coupées).` : `Accès de ${b.dataset.nom} réactivé.`);
+      await rech(); });
+    const cp = $('#r-copier'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(RS.lien.url); cp.textContent = 'Copié'; } catch { cp.textContent = 'Sélectionnez le lien à la main'; } };
+    const fe = $('#r-lien-fermer'); if (fe) fe.onclick = () => { RS.lien = null; refaire(); };
     const ok = $('#r-ok'); if (ok) ok.onclick = async () => {
       lireForm(); const f = RS.form, vide = v => (String(v || '').trim() || null);
       if (!String(f.nom).trim() || !String(f.prenom).trim()) { RS.err = 'Le nom et le prénom sont obligatoires.'; return refaire(); }

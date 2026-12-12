@@ -1218,6 +1218,62 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   ok('préférences (démo) : l’enregistrement local est expliqué', /sur cet appareil \(mode démo/.test(await texte()) && !/permission|row-level/.test(await texte()), await texte());
   await clic('#p-raz'); await w(300);
 }
+
+// --- Étape 15 : espace familles (aperçu de la direction en mode test, réglages, accès parent, justifications) ---
+{
+  const ongF = await page.$$eval('#nav button[data-k]', b => b.map(x => x.dataset.k));
+  ok('familles : onglets de l’espace familles, réglages et justifications présents (mode test)', ['f-accueil', 'f-edt', 'f-cahier', 'f-notes', 'f-vs', 'f-carnet', 'f-bulletins', 'f-reglages', 'justifs'].every(k => ongF.includes(k)), ongF.join(','));
+  await onglet('f-reglages'); await w(400);
+  ok('familles : réglages (5 cases), espace fermé par défaut', await page.evaluate(() => document.querySelectorAll('[data-fa-reg]').length === 5 && !document.querySelector('[data-fa-reg="familles_ouvert"]').checked));
+  await clic('[data-fa-reg="familles_ouvert"]'); await w(300); await clic('[data-fa-reg="bulletin_publie_familles"]'); await w(300);
+  ok('familles : ouverture enregistrée', await page.evaluate(() => __DB.parametres.find(p => p.cle === 'familles_ouvert').valeur === true && __DB.parametres.find(p => p.cle === 'bulletin_publie_familles').valeur === true));
+  const E = await page.evaluate(() => { const cl = __DB.classes.find(c => c.nom === '6e A'), e = __DB.eleves.find(x => x.classe_id === cl.id && !x.deleted_at), en = __DB.enseignements.find(x => x.classe_id === cl.id);
+    const d = new Date(); d.setHours(8, 0, 0, 0); const f = new Date(d.getTime() + 55 * 60000), c = { id: 'fa-c1', enseignement_id: en.id, debut: d.toISOString(), fin: f.toISOString(), salle: 'B12', annule: false };
+    __DB.cours.push(c); __DB.appels.push({ id: 'fa-a1', cours_id: c.id, valide_a: new Date().toISOString() }); __DB.presences.push({ id: 'fa-p1', cours_id: c.id, eleve_id: e.id, statut: 'absent', justifiee: false });
+    const per = __DB.periodes[0]; __DB.evaluations.push({ id: 'fa-e1', enseignement_id: en.id, periode_id: per.id, titre: 'Fractions publiées', date_eval: per.debut, bareme: 20, coefficient: 2, visible_familles: true },
+      { id: 'fa-e2', enseignement_id: en.id, periode_id: per.id, titre: 'Brouillon caché', date_eval: per.debut, bareme: 20, coefficient: 1, visible_familles: false });
+    __DB.notes.push({ id: 'fa-n1', evaluation_id: 'fa-e1', eleve_id: e.id, statut: 'note', valeur: 15 }, { id: 'fa-n2', evaluation_id: 'fa-e2', eleve_id: e.id, statut: 'note', valeur: 4 });
+    __DB.carnet_messages.push({ id: 'fa-m1', eleve_id: e.id, objet: 'Sortie au musée', texte: 'Prévoir un pique-nique.', visible_famille: true, created_at: new Date().toISOString(), lu_famille_a: null },
+      { id: 'fa-m2', eleve_id: e.id, objet: 'Note interne', texte: 'Ne pas montrer.', visible_famille: false, created_at: new Date().toISOString() });
+    __DB.bulletins_periode.push({ classe_id: cl.id, periode_id: per.id, statut: 'publie' });
+    sessionStorage.setItem('lc_fa_eleve', e.id); return { id: e.id, nom: e.nom, prenom: e.prenom, classe: cl.id }; });
+  await onglet('f-accueil'); await w(500);
+  const tAcc = await texte();
+  ok('familles (aperçu) : bandeau d’aperçu, enfant choisi, cours du jour, dernière note, 1 absence à justifier, 1 message non lu, 1 bulletin', /Aperçu de la direction/.test(tAcc) && tAcc.includes(E.prenom + ' ' + E.nom)
+    && /Fractions publiées/.test(tAcc) && !/Brouillon caché/.test(tAcc) && /1\s*à justifier/.test(tAcc) && /1\s*message non lu/.test(tAcc) && /1 bulletin disponible/.test(tAcc), tAcc);
+  await onglet('f-notes'); await page.select('#fa-per', ''); await w(300);
+  ok('familles (aperçu) : notes publiées seulement, avec coefficient', /Fractions publiées/.test(await texte()) && /coef\. 2/.test(await texte()) && !/Brouillon caché/.test(await texte()));
+  await onglet('f-vs'); await w(400);
+  ok('familles (aperçu) : absence « À justifier », pas de case à cocher pour la direction', /À justifier/.test(await texte()) && !(await page.$('[data-fa-sel]')));
+  await onglet('f-carnet'); await w(400);
+  ok('familles (aperçu) : seulement les messages « pour la famille », pas de bouton « vu » pour la direction', /Sortie au musée/.test(await texte()) && !/Note interne/.test(await texte()) && !(await page.$('[data-fa-vu]')));
+  await onglet('f-bulletins'); await w(400); await clic('[data-fa-bu]'); await w(400);
+  ok('familles (aperçu) : bulletin publié affiché (moyennes, appréciation générale, rang)', /Bilan périodique/.test(await texte()) && /Trimestre sérieux/.test(await texte()) && /Rang : 3 \/ 8/.test(await texte()));
+  await onglet('f-edt'); await w(400);
+  ok('familles (aperçu) : emploi du temps de la semaine avec le cours du jour', /B12/.test(await texte()) && /Semaine du/.test(await texte()));
+  // Responsables : créer l'accès parent (lien à transmettre)
+  await page.evaluate(id => { __DB.responsables_legaux.push({ id: 'fa-r1', nom: 'Parent', prenom: 'Nadia', email: 'nadia.parent@exemple.test' }); __DB.eleve_responsables.push({ id: 'fa-l1', eleve_id: id, responsable_id: 'fa-r1', lien: 'mere', principal: true, autorite_parentale: true, contact_urgence: false });
+    __DB.responsables_legaux.push({ id: 'fa-r2', nom: 'Sansmail', prenom: 'Paul' }); __DB.eleve_responsables.push({ id: 'fa-l2', eleve_id: id, responsable_id: 'fa-r2', lien: 'pere', principal: false, autorite_parentale: true, contact_urgence: false }); }, E.id);
+  await onglet('responsables'); await w(400);
+  await page.select('#r-classe', E.classe); await w(400); await page.select('#r-eleve', E.id); await w(500);
+  ok('responsables : bouton « Créer l’accès parent » pour le responsable avec adresse, explication pour celui qui n’en a pas', !!(await page.$('[data-r-inviter="fa-r1"]')) && !(await page.$('[data-r-inviter="fa-r2"]')) && /Ajoutez son adresse/.test(await texte()));
+  await clic('[data-r-inviter="fa-r1"]'); await w(500);
+  ok('responsables : accès parent créé → lien à transmettre, « Accès parent actif »', /Lien d’accès à l’espace familles pour Nadia Parent/.test(await texte()) && /type=invite/.test(await texte()) && /Accès parent actif/.test(await texte())
+    && await page.evaluate(() => !!__DB.responsables_legaux.find(r => r.id === 'fa-r1').profil_id && __AUTH.invocations.at(-1).body.action === 'inviter_parent'));
+  await clic('[data-r-cpt="desactiver"]'); await w(300);
+  ok('responsables : désactiver l’accès demande une confirmation', /Confirmer : couper l’accès/.test(await texte()) && await page.evaluate(() => !__AUTH.invocations.some(i => i.body.action === 'desactiver')));
+  await clic('[data-r-cpt="desactiver"]'); await w(500);
+  ok('responsables : accès parent désactivé, réactivation proposée', /Accès parent désactivé/.test(await texte()) && !!(await page.$('[data-r-cpt="reactiver"]')));
+  // Vie scolaire : justifications envoyées par les familles
+  await page.evaluate(id => __DB.justifications_familles.push({ id: 'fa-j1', eleve_id: id, presence_id: 'fa-p1', motif: 'Réunion solennelle de famille', commentaire: 'Mariage', statut: 'en_attente', created_at: new Date().toISOString() }), E.id);
+  await onglet('justifs'); await w(400);
+  ok('justifications : la demande de la famille apparaît (élève, cours, motif, précision)', /Réunion solennelle de famille/.test(await texte()) && /Mariage/.test(await texte()) && (await texte()).includes(E.nom));
+  await clic('[data-fa-j="fa-j1"]'); await clic('#fa-j-non'); await w(300);
+  ok('justifications : refus sans raison bloqué', /raison du refus/.test(await texte()) && await page.evaluate(() => __DB.justifications_familles[0].statut === 'en_attente'));
+  await clic('#fa-j-ok'); await w(400);
+  ok('justifications : acceptée → absence justifiée avec le motif de la famille, liste vide', /Aucune demande en attente/.test(await texte()) && await page.evaluate(() => { const p = __DB.presences.find(x => x.id === 'fa-p1'); return p.justifiee === true && p.motif === 'Réunion solennelle de famille'; }));
+  await page.screenshot({ path: CAP('15-familles-justifs.png') });
+}
 // --- Audit : injection de code (XSS) dans tous les champs texte, sur tous les écrans ---
 await page.evaluate(() => { window.__xss = 0; const P = '<img src=x onerror="window.__xss++">"\'><svg onload="window.__xss++">';
   const CH = ['nom', 'prenom', 'titre', 'texte', 'intitule', 'detail', 'motif', 'commentaire', 'remarque', 'contenu', 'devoirs', 'objectifs', 'deroule', 'materiel', 'libelle', 'description', 'categorie', 'casier', 'partie_programme', 'auteur_nom', 'reference', 'commentaire_direction', 'suite', 'recupere_par', 'lieu', 'salle', 'raison', 'objet', 'etablissement_precedent', 'telephone', 'telephone2', 'email', 'adresse', 'tuteur_nom', 'secteur', 'ville', 'adresse', 'contact_nom', 'avis_conseil', 'observations'];
@@ -1319,6 +1375,58 @@ await pa.goto('about:blank'); await pa.goto(BASE + '#error=access_denied&error_c
 ok('lien expiré : message clair', /plus valable/.test(await tA()));
 ok('connexion : aucune erreur JavaScript', errA.length === 0, errA.join(' | '));
 await pa.close();
+
+// --- Étape 15 : connexion d'un parent (config en production) ---
+{
+  const pf = await browser.newPage(); await pf.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await pf.setBypassServiceWorker(true);
+  const errF = []; pf.on('pageerror', e => errF.push('JS: ' + e.message)); pf.on('console', m => { if (m.type() === 'error' && !/favicon|ERR_|Failed to load resource/.test(m.text())) errF.push('console: ' + m.text()); });
+  await pf.setRequestInterception(true);
+  pf.on('request', r => { const u = r.url();
+    if (u.includes('vendor/supabase-')) return r.respond({ status: 200, contentType: 'application/javascript', body: MOCK });
+    if (u.includes('/config.js')) return r.respond({ status: 200, contentType: 'application/javascript', body: CONFIG_PROD });
+    if (u.includes('fonts.g')) return r.respond({ status: 200, contentType: 'text/css', body: '' }); r.continue(); });
+  const tF = () => pf.$eval('#vue', v => v.innerText);
+  const clF = async sel => { await pf.$eval(sel, b => b.click()); await w(400); };
+  await pf.goto(BASE, { waitUntil: 'networkidle0' }); await w(400);
+  const enf = await pf.evaluate(() => {
+    localStorage.removeItem('mock_auth_utilisateurs');
+    const pid = '00000000-0000-0000-0000-0000000000f1'; __AUTH.utilisateurs['parent@exemple.test'] = { id: pid, mdp: 'Test-Parent-2026', nom: 'Amrani', prenom: 'Nadia', roles: ['parent'], facteurs: [] };
+    const cl = __DB.classes.find(c => c.nom === '5e A'), e = __DB.eleves.find(x => x.classe_id === cl.id), en = __DB.enseignements.find(x => x.classe_id === cl.id), autre = __DB.eleves.find(x => x.classe_id !== cl.id);
+    __DB.responsables_legaux.push({ id: 'pf-r1', nom: 'Amrani', prenom: 'Nadia', email: 'parent@exemple.test', profil_id: pid });
+    __DB.eleve_responsables.push({ id: 'pf-l1', eleve_id: e.id, responsable_id: 'pf-r1', lien: 'mere', principal: true, autorite_parentale: true });
+    const d = new Date(); d.setHours(8, 0, 0, 0); const c = { id: 'pf-c1', enseignement_id: en.id, debut: d.toISOString(), fin: new Date(d.getTime() + 55 * 60000).toISOString(), salle: 'C3' };
+    __DB.cours.push(c); __DB.appels.push({ id: 'pf-a1', cours_id: c.id, valide_a: d.toISOString() });
+    __DB.presences.push({ id: 'pf-p1', cours_id: c.id, eleve_id: e.id, statut: 'absent', justifiee: false }, { id: 'pf-p2', cours_id: c.id, eleve_id: autre.id, statut: 'absent', justifiee: false });
+    __DB.carnet_messages.push({ id: 'pf-m1', eleve_id: e.id, objet: 'Réunion parents-professeurs', texte: 'Jeudi à 18 h.', visible_famille: true, created_at: new Date().toISOString(), lu_famille_a: null },
+      { id: 'pf-m2', eleve_id: autre.id, objet: 'Message d’une autre famille', texte: 'Secret.', visible_famille: true, created_at: new Date().toISOString(), lu_famille_a: null });
+    return { id: e.id, prenom: e.prenom, nom: e.nom, autre: autre.prenom + ' ' + autre.nom }; });
+  await pf.$eval('#c-email', i => { i.value = 'parent@exemple.test'; }); await pf.$eval('#c-mdp', i => { i.value = 'Test-Parent-2026'; }); await clF('#c-ok'); await w(600);
+  const tFerme = await tF();
+  ok('parent : sans double authentification, espace encore fermé → message d’attente', /pas encore ouvert/.test(tFerme) && !(await pf.$('#c-code')), tFerme);
+  const oPar = await pf.$$eval('#nav button[data-k]', b => b.map(x => x.dataset.k)), rang = await pf.$$eval('#nav .ng [data-m]', b => b.map(x => x.textContent));
+  ok('parent : seulement l’espace familles et Mon compte, une seule rangée, pas de « Tout »', oPar.every(k => k.startsWith('f-') || k === 'compte') && oPar.includes('f-vs') && !oPar.includes('f-reglages') && !oPar.includes('justifs')
+    && rang.join(',') === 'Accueil,Emploi du temps,Cahier de textes,Notes,Absences,Carnet,Bulletins,Mon compte' && await pf.$eval('#nav-tout', b => b.hidden), oPar.join(',') + ' | ' + rang.join(','));
+  await pf.evaluate(() => { __DB.parametres.find(p => p.cle === 'familles_ouvert').valeur = true; });
+  await clF('#nav [data-m="f-accueil"]'); await w(500);
+  const tAc = await tF();
+  ok('parent : accueil avec son enfant (prénom, classe), 1 absence à justifier, 1 message non lu', tAc.includes(enf.prenom + ' ' + enf.nom) && /5e A/.test(tAc) && /1\s*à justifier/.test(tAc) && /1\s*message non lu/.test(tAc), tAc);
+  await clF('[data-fa-go="f-vs"]'); await w(500);
+  ok('parent : absence à justifier avec case à cocher', !!(await pf.$('[data-fa-sel="pf-p1"]')) && !(await pf.$('[data-fa-sel="pf-p2"]')));
+  await clF('[data-fa-sel="pf-p1"]');
+  await pf.select('#fa-motif', 'Autre motif'); await w(300); await clF('#fa-envoyer');
+  ok('parent : « Autre motif » sans précision refusé', /Précisez le motif/.test(await tF()) && await pf.evaluate(() => __DB.justifications_familles.length === 0));
+  await pf.$eval('#fa-com', t => { t.value = 'Rendez-vous à la préfecture'; }); await clF('#fa-envoyer'); await w(400);
+  ok('parent : justification envoyée, « en attente de la vie scolaire », plus de case', /Justification envoyée/.test(await tF()) && /en attente de la vie scolaire/.test(await tF()) && !(await pf.$('[data-fa-sel="pf-p1"]'))
+    && await pf.evaluate(() => __DB.justifications_familles.length === 1 && __DB.justifications_familles[0].commentaire === 'Rendez-vous à la préfecture'));
+  await clF('#nav [data-m="f-carnet"]'); await w(500);
+  ok('parent : carnet de son enfant seulement', /Réunion parents-professeurs/.test(await tF()) && !/autre famille/.test(await tF()));
+  await clF('[data-fa-vu="pf-m1"]'); await w(400);
+  ok('parent : « J’ai pris connaissance » enregistré, affiché « Vu le … par » le parent', /Vu le .* par Nadia Amrani/.test(await tF()) && await pf.evaluate(() => !!__DB.carnet_messages.find(m => m.id === 'pf-m1').lu_famille_a));
+  for (const k of ['f-edt', 'f-cahier', 'f-notes', 'f-bulletins', 'compte']) await clF(`#nav [data-m="${k}"]`);
+  ok('parent : tous ses écrans s’ouvrent sans erreur', errF.length === 0, errF.join(' | '));
+  await pf.screenshot({ path: CAP('15-parent.png') });
+  await pf.close();
+}
 console.log(`${n - ko}/${n} tests d’écran réussis`);
 await browser.close(); serveur.close();
 process.exit(ko ? 1 : 0);

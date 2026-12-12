@@ -597,6 +597,76 @@
       const ex = DB.eleve_responsables.find(l => l.eleve_id === p_eleve && l.responsable_id === p_resp), v = { lien: p_lien, principal: !!p_principal, autorite_parentale: p_autorite !== false, contact_urgence: !!p_urgence };
       if (ex) { Object.assign(ex, v); return ex.id; } const id = uid(); DB.eleve_responsables.push({ id, eleve_id: p_eleve, responsable_id: p_resp, ...v }); return id; },
   });
+
+  // Étape 15 : espace familles (parents)
+  Object.assign(DB, { justifications_familles: [] });
+  DB.parametres.push({ cle: 'familles_ouvert', valeur: false }, { cle: 'bulletin_publie_familles', valeur: false }, { cle: 'familles_justification_en_ligne', valeur: true },
+    { cle: 'familles_moyenne_classe', valeur: false }, { cle: 'familles_voir_punitions', valeur: false });
+  const pBool = k => { const p = DB.parametres.find(x => x.cle === k); return !!p && (p.valeur === true || p.valeur === 'true'); };
+  const MOTIFS_F = ['Maladie de l’élève', 'Réunion solennelle de famille', 'Autre motif'];
+  const moiF = () => userDe(lireSession());
+  const parentDe = el => { const u = moiF(); return !!u && u.roles.includes('parent') && DB.responsables_legaux.some(r => r.profil_id === u.id && DB.eleve_responsables.some(l => l.responsable_id === r.id && l.eleve_id === el && l.autorite_parentale !== false)); };
+  const lectureF = el => { const u = moiF(); if (!u) return true; if (u.roles.includes('parent')) { if (!pBool('familles_ouvert') || !parentDe(el)) throw new Error('Accès refusé'); return true; } return true; };
+  const jpF = iso => new Date(iso).toLocaleDateString('sv', { timeZone: 'Europe/Paris' });
+  const coursEleve = el => { const e = DB.eleves.find(x => x.id === el); return DB.cours.filter(c => (DB.enseignements.find(x => x.id === c.enseignement_id) || {}).classe_id === (e || {}).classe_id); };
+  const matDe = c => (DB.matieres.find(m => m.id === (DB.enseignements.find(x => x.id === c.enseignement_id) || {}).matiere_id) || {}).nom || '?';
+  Object.assign(RPC, {
+    mes_enfants() { const u = moiF(), par = !!u && u.roles.includes('parent');
+      const enfants = par && pBool('familles_ouvert') ? DB.eleves.filter(e => parentDe(e.id)).map(e => ({ id: e.id, nom: e.nom, prenom: e.prenom, classe: (DB.classes.find(c => c.id === e.classe_id) || {}).nom, niveau: null })) : [];
+      return { ouvert: pBool('familles_ouvert'), apercu: !par, reglages: { justification: pBool('familles_justification_en_ligne'), moyenne_classe: pBool('familles_moyenne_classe'), punitions: pBool('familles_voir_punitions'), motifs: MOTIFS_F }, enfants }; },
+    famille_edt({ p_eleve, p_du, p_au }) { lectureF(p_eleve);
+      return coursEleve(p_eleve).filter(c => jpF(c.debut) >= p_du && jpF(c.debut) <= p_au).sort((a, b) => a.debut.localeCompare(b.debut))
+        .map(c => ({ id: c.id, debut: c.debut, fin: c.fin, matiere: matDe(c), professeur: 'Karim Benali', remplace: !!c.remplacant_id && !c.annule, salle: c.salle || null, annule: !!c.annule, devoirs: DB.cahier_textes.some(t => t.cours_id === c.id && t.devoirs) })); },
+    famille_notes({ p_eleve }) { lectureF(p_eleve);
+      return { periodes: DB.periodes.map(p => ({ id: p.id, libelle: p.libelle, debut: p.debut, fin: p.fin })),
+        notes: DB.notes.filter(n => n.eleve_id === p_eleve).map(n => ({ n, ev: DB.evaluations.find(e => e.id === n.evaluation_id) })).filter(x => x.ev && x.ev.visible_familles)
+          .map(({ n, ev }) => ({ id: ev.id, date: ev.date_eval, periode_id: ev.periode_id, matiere: (DB.matieres.find(m => m.id === (DB.enseignements.find(e => e.id === ev.enseignement_id) || {}).matiere_id) || {}).nom, titre: ev.titre, type: ev.type || 'devoir',
+            bareme: ev.bareme || 20, coefficient: ev.coefficient || 1, statut: n.statut || 'note', valeur: n.valeur, moyenne_classe: null })).sort((a, b) => String(b.date).localeCompare(String(a.date))) }; },
+    famille_vie_scolaire({ p_eleve }) { lectureF(p_eleve);
+      const ev = DB.presences.filter(p => p.eleve_id === p_eleve && ['absent', 'retard'].includes(p.statut) && DB.appels.some(a => a.cours_id === p.cours_id && a.valide_a)).map(p => { const c = DB.cours.find(x => x.id === p.cours_id);
+        const d = DB.justifications_familles.filter(j => j.presence_id === p.id).slice(-1)[0];
+        return { id: p.id, debut: c.debut, fin: c.fin, matiere: matDe(c), statut: p.statut, minutes_retard: p.minutes_retard || null, etat: p.justifiee ? 'justifiee' : p.justifie_a ? 'non_justifiee' : 'a_justifier', motif: p.justifiee || p.justifie_a ? p.motif || null : null,
+          demande: d ? { statut: d.statut, motif: d.motif, reponse: d.reponse || null, envoye_le: d.created_at } : null }; }).sort((a, b) => b.debut.localeCompare(a.debut));
+      return { evenements: ev, demi_journees: new Set(ev.filter(x => x.statut === 'absent').map(x => jpF(x.debut) + (new Date(x.debut).getHours() < 12 ? 'M' : 'A'))).size, non_justifiees: ev.filter(x => x.statut === 'absent' && x.etat !== 'justifiee').length,
+        retards: ev.filter(x => x.statut === 'retard').length, punitions: pBool('familles_voir_punitions') ? DB.punitions.filter(p => p.eleve_id === p_eleve).map(p => ({ date: p.created_at, nature: p.nature || 'punition', type: p.type, motif: p.motif, statut: p.statut, echeance: p.echeance || null })) : null }; },
+    demander_justification({ p_eleve, p_presences, p_motif, p_commentaire }) {
+      if (!parentDe(p_eleve) || !pBool('familles_ouvert')) throw new Error('Réservé aux responsables légaux de l’élève.');
+      if (!pBool('familles_justification_en_ligne')) throw new Error('La justification en ligne n’est pas ouverte : contactez la vie scolaire.');
+      if (!MOTIFS_F.includes(p_motif)) throw new Error('Motif non reconnu.'); if (p_motif === 'Autre motif' && !String(p_commentaire || '').trim()) throw new Error('Précisez le motif.');
+      let n = 0; p_presences.forEach(id => { if (DB.justifications_familles.some(j => j.presence_id === id && j.statut === 'en_attente')) return; n++;
+        DB.justifications_familles.push({ id: uid(), eleve_id: p_eleve, presence_id: id, auteur_id: moiF().id, motif: p_motif, commentaire: p_commentaire || null, statut: 'en_attente', created_at: now() }); });
+      return n; },
+    justifications_en_attente() { return DB.justifications_familles.filter(j => j.statut === 'en_attente').map(j => { const p = DB.presences.find(x => x.id === j.presence_id), c = DB.cours.find(x => x.id === p.cours_id), e = DB.eleves.find(x => x.id === j.eleve_id);
+      return { id: j.id, eleve_id: e.id, eleve: e.nom + ' ' + e.prenom, classe: (DB.classes.find(x => x.id === e.classe_id) || {}).nom, debut: c.debut, fin: c.fin, matiere: matDe(c), statut: p.statut, minutes_retard: p.minutes_retard || null, motif: j.motif, commentaire: j.commentaire, auteur: 'Parent Test', envoye_le: j.created_at }; }); },
+    traiter_justifications({ p_ids, p_accepter, p_reponse }) { if (!p_accepter && !String(p_reponse || '').trim()) throw new Error('Indiquez la raison du refus (elle est visible de la famille).');
+      let n = 0; DB.justifications_familles.filter(j => p_ids.includes(j.id) && j.statut === 'en_attente').forEach(j => { n++; j.statut = p_accepter ? 'acceptee' : 'refusee'; j.reponse = p_reponse || null;
+        if (p_accepter) { const p = DB.presences.find(x => x.id === j.presence_id); p.justifiee = true; p.motif = j.motif; p.justifie_a = now(); } }); return n; },
+    famille_carnet({ p_eleve }) { lectureF(p_eleve); return DB.carnet_messages.filter(m => m.eleve_id === p_eleve && m.visible_famille !== false).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+      .map(m => ({ id: m.id, date: m.created_at, categorie: m.categorie || 'Information', objet: m.objet, texte: m.texte, auteur: 'Prof Test', vu_le: m.lu_famille_a || null, vu_par: m.lu_famille_par ? 'Nadia Amrani' : null })); },
+    famille_carnet_vu({ p_message }) { const m = DB.carnet_messages.find(x => x.id === p_message); if (!m || !parentDe(m.eleve_id)) throw new Error('Réservé aux responsables légaux de l’élève.');
+      if (m.lu_famille_a) return false; m.lu_famille_a = now(); m.lu_famille_par = moiF().id; return true; },
+    famille_bulletins({ p_eleve }) { lectureF(p_eleve); const e = DB.eleves.find(x => x.id === p_eleve);
+      return pBool('bulletin_publie_familles') ? DB.periodes.filter(p => DB.bulletins_periode.some(b => b.classe_id === e.classe_id && b.periode_id === p.id && b.statut === 'publie')).map(p => ({ id: p.id, libelle: p.libelle, debut: p.debut, fin: p.fin, publie_le: now() })) : []; },
+    famille_bulletin({ p_eleve, p_periode }) { lectureF(p_eleve); const e = DB.eleves.find(x => x.id === p_eleve), cl = DB.classes.find(c => c.id === e.classe_id), per = DB.periodes.find(p => p.id === p_periode);
+      const ens = DB.enseignements.filter(x => x.classe_id === e.classe_id);
+      return { etablissement: { nom: 'Collège Test', adresse: '' }, classe: { id: cl.id, nom: cl.nom, prof_principal: null }, periode: { ...per, annee: '2026-2027' }, statut: 'publie', afficher_rang: true, moyenne_classe: 12, effectif: 8,
+        enseignements: ens.map(x => ({ id: x.id, matiere: (DB.matieres.find(m => m.id === x.matiere_id) || {}).nom, professeur: null, moyenne_classe: 12 })),
+        eleves: [{ id: e.id, nom: e.nom, prenom: e.prenom, moyenne: 13.5, rang: 3, resultats: Object.fromEntries(ens.map(x => [x.id, { moyenne: 13.5, appreciation: 'Bon trimestre.' }])), absences: { demi_journees: 2, non_justifiees: 1, retards: 1 },
+          generale: 'Trimestre sérieux.', mention: 'Encouragements', competences: [], parcours: [], engagements: [] }] }; },
+    famille_accueil({ p_eleve }) { lectureF(p_eleve); const a = jpF(new Date()), cs = RPC.famille_edt({ p_eleve, p_du: a, p_au: a }), vs = RPC.famille_vie_scolaire({ p_eleve });
+      return { jour: cs.length ? a : null, cours: cs, devoirs: [], notes: RPC.famille_notes({ p_eleve }).notes.slice(0, 5), a_justifier: vs.evenements.filter(x => x.etat === 'a_justifier' && !(x.demande && x.demande.statut === 'en_attente')).length,
+        demandes_en_attente: vs.evenements.filter(x => x.demande && x.demande.statut === 'en_attente').length, carnet_non_lus: DB.carnet_messages.filter(m => m.eleve_id === p_eleve && m.visible_famille !== false && !m.lu_famille_a).length,
+        bulletins: RPC.famille_bulletins({ p_eleve }).length }; } });
+  const respEleve0 = RPC.responsables_eleve;
+  RPC.responsables_eleve = a => respEleve0(a).map(r => { const x = DB.responsables_legaux.find(y => y.id === r.responsable_id) || {}, c = x.profil_id && AUTH.comptes.find(k => k.id === x.profil_id);
+    return { ...r, compte: x.profil_id ? { id: x.profil_id, actif: c ? c.actif !== false : true } : null }; });
+  const invoquer0 = fonctions.invoke;
+  fonctions.invoke = (nom, o) => { const b = o.body;
+    if (b.action !== 'inviter_parent') return invoquer0(nom, o);
+    AUTH.invocations.push({ nom, body: b });
+    const r = DB.responsables_legaux.find(x => x.id === b.responsable_id); if (!r || r.profil_id || !r.email) return Promise.resolve({ data: null, error: { message: 'non-2xx', context: { json: async () => ({ erreur: 'Ce responsable a déjà un accès.' }) } } });
+    const id = uid(); r.profil_id = id; AUTH.comptes.push({ id, nom: r.nom, prenom: r.prenom, email: r.email, roles: ['parent'], actif: true, banni: false, double_auth: false, derniere_connexion: null });
+    return ok_({ ok: true, user_id: id, lien: 'https://exemple.test/auth/v1/verify?token=parent&type=invite' }); };
   const client = {
     auth, functions: fonctions,
     from: t => new Q(t),
