@@ -318,8 +318,12 @@
       const faire = der < ref.toISOString().slice(0, 10); const ech = new Date(Date.UTC(ref.getUTCFullYear() + (faire ? 0 : 1), 5, 1)).toISOString().slice(0, 10);
       return { derniere: der, a_faire: faire, echeance: ech, historique: DB.verifications_programmes.map(v => ({ fait_le: v.fait_le, par: 'Direction test', remarque: v.remarque })).reverse() }; },
     enregistrer_verification_programmes({ p_remarque }) { DB.verifications_programmes.push({ fait_le: new Date().toISOString().slice(0, 10), remarque: p_remarque || null }); return RPC.veille_programmes(); },
+    infos_invitation_parent({ p_resp, p_email }) { const r = DB.responsables_legaux.find(x => x.id === p_resp); if (!r || r.email !== p_email) throw new Error('L’adresse de la fiche a changé.');
+      return { email: r.email, nom: r.nom, prenom: r.prenom, eleves: DB.eleve_responsables.filter(l => l.responsable_id === p_resp && l.autorite_parentale !== false).map(l => { const e = DB.eleves.find(x => x.id === l.eleve_id); return { id: e.id, nom: e.nom + ' ' + e.prenom, classe: 'Test' }; }) }; },
+    ine_des_eleves() { return DB.eleves.filter(e => e.ine && !e.deleted_at).map(e => ({ id: e.id, ine: e.ine })); },
     soumettre_progression({ p_ens }) { const l = DB.sequences.filter(x => x.enseignement_id === p_ens && ['brouillon', 'a_revoir'].includes(x.statut)); if (!DB.sequences.some(x => x.enseignement_id === p_ens)) throw new Error('Ajoute au moins une séquence avant de soumettre.'); l.forEach(x => { x.statut = 'soumise'; }); return l.length; },
-    valider_progression({ p_ens, p_decision, p_commentaire }) { if (p_decision === 'a_revoir' && !String(p_commentaire || '').trim()) throw new Error('Indique au professeur ce qu\'il faut reprendre.');
+    valider_progression({ p_ens, p_decision, p_commentaire, p_vues }) { const vues = p_vues || []; if (DB.sequences.some(x => x.enseignement_id === p_ens && x.statut === 'soumise' && !vues.some(v => v.id === x.id && (v.version || null) === (x.updated_at || null)))) throw new Error('La progression a changé depuis son affichage : relis-la avant de décider.');
+      if (p_decision === 'a_revoir' && !String(p_commentaire || '').trim()) throw new Error('Indique au professeur ce qu\'il faut reprendre.');
       const l = DB.sequences.filter(x => x.enseignement_id === p_ens && x.statut === 'soumise'); l.forEach(x => { x.statut = p_decision; x.commentaire_direction = p_commentaire || null; }); return l.length; },
     copier_fiche({ p_fiche, p_enseignement }) { const f = DB.fiches.find(x => x.id === p_fiche); const n = { ...f, id: uid(), enseignement_id: p_enseignement || null, partagee: false, auteur_nom: 'Prof test' }; DB.fiches.push(n); return n.id; },
     edt_donnees() {
@@ -642,9 +646,9 @@
       let n = 0; DB.justifications_familles.filter(j => p_ids.includes(j.id) && j.statut === 'en_attente').forEach(j => { n++; j.statut = p_accepter ? 'acceptee' : 'refusee'; j.reponse = p_reponse || null;
         if (p_accepter) { const p = DB.presences.find(x => x.id === j.presence_id); p.justifiee = true; p.motif = j.motif; p.justifie_a = now(); } }); return n; },
     famille_carnet({ p_eleve }) { lectureF(p_eleve); return DB.carnet_messages.filter(m => m.eleve_id === p_eleve && m.visible_famille !== false).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-      .map(m => ({ id: m.id, date: m.created_at, categorie: m.categorie || 'Information', objet: m.objet, texte: m.texte, auteur: 'Prof Test', vu_le: m.lu_famille_a || null, vu_par: m.lu_famille_par ? 'Nadia Amrani' : null })); },
-    famille_carnet_vu({ p_message }) { const m = DB.carnet_messages.find(x => x.id === p_message); if (!m || !parentDe(m.eleve_id)) throw new Error('Réservé aux responsables légaux de l’élève.');
-      if (m.lu_famille_a) return false; m.lu_famille_a = now(); m.lu_famille_par = moiF().id; return true; },
+      .map(m => ({ id: m.id, date: m.created_at, categorie: m.categorie || 'Information', objet: m.objet, texte: m.texte, auteur: 'Prof Test', version: m.updated_at || 'v1', vu_le: m.lu_famille_a || null, vu_par: m.lu_famille_par ? 'Nadia Amrani' : null })); },
+    famille_carnet_vu({ p_message, p_version }) { const m = DB.carnet_messages.find(x => x.id === p_message); if (!m || !parentDe(m.eleve_id)) throw new Error('Réservé aux responsables légaux de l’élève.');
+      if (m.lu_famille_a) return false; if (p_version !== (m.updated_at || 'v1')) throw new Error('Ce message a été modifié entre-temps : relisez-le avant de confirmer.'); m.lu_famille_a = now(); m.lu_famille_par = moiF().id; return true; },
     famille_bulletins({ p_eleve }) { lectureF(p_eleve); const e = DB.eleves.find(x => x.id === p_eleve);
       return pBool('bulletin_publie_familles') ? DB.periodes.filter(p => DB.bulletins_periode.some(b => b.classe_id === e.classe_id && b.periode_id === p.id && b.statut === 'publie')).map(p => ({ id: p.id, libelle: p.libelle, debut: p.debut, fin: p.fin, publie_le: now() })) : []; },
     famille_bulletin({ p_eleve, p_periode }) { lectureF(p_eleve); const e = DB.eleves.find(x => x.id === p_eleve), cl = DB.classes.find(c => c.id === e.classe_id), per = DB.periodes.find(p => p.id === p_periode);
@@ -664,7 +668,7 @@
   fonctions.invoke = (nom, o) => { const b = o.body;
     if (b.action !== 'inviter_parent') return invoquer0(nom, o);
     AUTH.invocations.push({ nom, body: b });
-    const r = DB.responsables_legaux.find(x => x.id === b.responsable_id); if (!r || r.profil_id || !r.email) return Promise.resolve({ data: null, error: { message: 'non-2xx', context: { json: async () => ({ erreur: 'Ce responsable a déjà un accès.' }) } } });
+    const r = DB.responsables_legaux.find(x => x.id === b.responsable_id); if (!r || r.profil_id || !r.email || b.email !== r.email) return Promise.resolve({ data: null, error: { message: 'non-2xx', context: { json: async () => ({ erreur: 'Ce responsable a déjà un accès.' }) } } });
     const id = uid(); r.profil_id = id; AUTH.comptes.push({ id, nom: r.nom, prenom: r.prenom, email: r.email, roles: ['parent'], actif: true, banni: false, double_auth: false, derniere_connexion: null });
     return ok_({ ok: true, user_id: id, lien: 'https://exemple.test/auth/v1/verify?token=parent&type=invite' }); };
   const client = {
@@ -677,5 +681,9 @@
       try { return { data: RPC[n](a || {}), error: null }; } catch (e) { return { data: null, error: { message: e.message } }; }
     }),
   };
-  window.supabase = { createClient: (u, k, o) => { AUTH.opts = o; return client; } };
+  window.supabase = { createClient: (u, k, o) => {
+    if (o.auth.persistSession === false) return { auth: { signInWithPassword: ({ email, password }) => { const x = AUTH.utilisateurs[email]; return x && x.mdp === password ? ok_({}) : ko_('Invalid login credentials'); }, signOut: () => ok_(null) } };   // vérification du mot de passe actuel
+    AUTH.opts = o;
+    if (o.auth.detectSessionInUrl && /access_token=/.test(location.hash)) ecrireSession({ access_token: 'jeton-lien', user: { id: '00000000-0000-0000-0000-0000000000c1', email: 'prof@exemple.test' }, aal: 'aal1' });   // comme la vraie librairie : le lien ouvre la session
+    return client; } };
 })();

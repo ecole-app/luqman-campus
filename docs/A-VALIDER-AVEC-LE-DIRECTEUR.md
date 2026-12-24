@@ -125,5 +125,12 @@ Lancé sans attendre le retour du directeur : tout est réglé au plus prudent e
 97. **« Vu » sur le carnet.** Le parent indique qu'il a pris connaissance d'un message (vaut signature) ; le nom du parent et la date sont gardés, et un message vu ne peut plus être modifié (il faut en écrire un nouveau). La direction peut voir un aperçu de l'espace d'un élève mais ne peut ni justifier ni marquer « vu ». *Décider : ce « vu » suffit-il comme signature du carnet (point 57) ?*
 98. **Aperçu par la direction.** La direction (pas la vie scolaire ni les professeurs) voit l'espace familles de n'importe quel élève, tel qu'une famille le voit. *Décider : l'ouvrir aussi au CPE ? au professeur principal pour sa classe ?*
 
+## Audit de sécurité complet (24-12-2026, `docs/AUDIT-2026-12.md`)
+
+99. **Ce que voit un professeur des élèves qu'il n'a pas.** Punitions, observations, absences et alertes : désormais seulement les élèves de ses classes (la vie scolaire et la direction voient tout). L'INE est réservé à la vie scolaire et à la direction. Le nom, la classe, la date de naissance et la photo restent visibles de tout le personnel. *Décider : cacher aussi la date de naissance aux professeurs qui n'ont pas l'élève ?*
+100. **« Rester connecté sur cet appareil ».** La déconnexion automatique (30 minutes sans activité) compte maintenant aussi le temps où l'appli est fermée : même avec cette case, il faut se reconnecter après 30 minutes d'absence. *Décider : garder 30 minutes pour tous, ou permettre plus long (par exemple une journée) aux professeurs et aux parents sur leur téléphone personnel ?*
+101. **Qui clôt un incident.** Le professeur qui a fait le rapport peut corriger son récit tant que l'incident est ouvert ; les suites et la clôture sont décidées par la vie scolaire (avant, l'auteur pouvait clore lui-même). *Décider : cela convient-il ?*
+102. **Après une décision, plus rien ne change sans la direction.** Vœux, proposition et avis d'orientation une fois la décision prise ; nom d'une sous-matière, bilans de compétences et évaluations une fois le bulletin validé ; absence déclarée « non justifiée » par le CPE (un assistant ne peut plus la justifier). *Décider : cela convient-il ?*
+
 ## À compléter aux étapes suivantes
 - Espace familles (phase 2) : comptes élèves et parents, consentements (photos), information des familles.

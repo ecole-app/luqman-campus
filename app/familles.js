@@ -214,11 +214,11 @@
     const h = tete('Carnet de correspondance'); if (!pret()) return h;
     return `${h}<div class="carte">${FA.d.length ? FA.d.map(m => `<div class="fa-msg ${m.vu_le ? '' : 'nonlu'}"><div class="fa-h">${esc(dateCourte(m.date))} · ${heure(m.date)}${m.auteur ? ' · ' + esc(m.auteur) : ''} ${tag(m.categorie || 'Information')}</div>
         <h3>${esc(m.objet)}</h3><p>${esc(m.texte)}</p>
-        ${m.vu_le ? `<div class="fa-h">✓ Vu le ${esc(dateCourte(m.vu_le))}${m.vu_par ? ' par ' + esc(m.vu_par) : ''}</div>` : estParent() ? `<button class="b" data-fa-vu="${esc(m.id)}">J’ai pris connaissance de ce message</button>` : '<div class="fa-h">Pas encore vu par la famille.</div>'}</div>`).join('') : '<p class="doux">Aucun message.</p>'}</div>`;
+        ${m.vu_le ? `<div class="fa-h">✓ Vu le ${esc(dateCourte(m.vu_le))}${m.vu_par ? ' par ' + esc(m.vu_par) : ''}</div>` : estParent() ? `<button class="b" data-fa-vu="${esc(m.id)}" data-version="${esc(m.version || '')}">J’ai pris connaissance de ce message</button>` : '<div class="fa-h">Pas encore vu par la famille.</div>'}</div>`).join('') : '<p class="doux">Aucun message.</p>'}</div>`;
   }
   const liensCarnet = () => document.querySelectorAll('[data-fa-vu]').forEach(b => b.onclick = async () => {
-    b.disabled = true; const r = await sb.rpc('famille_carnet_vu', { p_message: b.dataset.faVu });
-    if (r.error) { dire('err', msgErr(r.error)); return refaire(); }
+    b.disabled = true; const r = await sb.rpc('famille_carnet_vu', { p_message: b.dataset.faVu, p_version: b.dataset.version || null });
+    if (r.error) { dire('err', msgErr(r.error)); await LOAD['f-carnet'](); return refaire(); }
     dire('ok', 'Merci : l’établissement voit que le message a été lu.'); await LOAD['f-carnet'](); refaire();
   });
 

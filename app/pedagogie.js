@@ -63,6 +63,8 @@
   async function telecharger(id) {
     const r = await sb.from('fiches_fichiers').select('nom,type_mime,contenu').eq('id', id).maybeSingle();
     if (r.error || !r.data) return dire('err', erreur(r.error || { message: 'Fichier introuvable.' }));
+    const ext = (String(r.data.nom).match(/\.([a-z0-9]+)$/i) || [])[1];
+    if (!ext || TYPES_FICHIERS[ext.toLowerCase()] !== r.data.type_mime) return dire('err', 'Ce fichier n’est pas du type annoncé : téléchargement refusé.');
     const bin = atob(r.data.contenu), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([oct], { type: r.data.type_mime })); a.download = r.data.nom; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
@@ -93,7 +95,7 @@
     }
     if (P.sub === 'programmes') { const [r, m] = await Promise.all([sb.from('programmes_officiels').select('*').order('niveau').order('discipline').order('rentree_debut'), sb.from('matieres').select('id,nom,discipline').order('nom')]); P.programmes = r.data || []; P.matieres = m.data || []; return; }
     if (P.sub === 'validation') {
-      const r = await sb.from('sequences').select('id,enseignement_id,titre,partie_programme,date_debut,date_fin,nb_seances,statut').eq('statut', 'soumise').order('ordre');
+      const r = await sb.from('sequences').select('id,enseignement_id,titre,partie_programme,date_debut,date_fin,nb_seances,statut,updated_at').eq('statut', 'soumise').order('ordre');
       P.soumises = r.data || []; return;
     }
     P.D = null; if (!P.ensId) return;
@@ -418,7 +420,8 @@
     const dm = $('#d-mes'); if (dm) dm.onchange = () => { P.seulementMes = dm.checked; refaire(); };
     // Validation
     const valider = async (id, decision) => { const com = ($(`[data-vcom="${id}"]`) || {}).value || '';
-      const r = await sb.rpc('valider_progression', { p_ens: id, p_decision: decision, p_commentaire: com.trim() || null });
+      const r = await sb.rpc('valider_progression', { p_ens: id, p_decision: decision, p_commentaire: com.trim() || null,
+        p_vues: P.soumises.filter(s => s.enseignement_id === id).map(s => ({ id: s.id, version: s.updated_at })) });   // on ne valide que ce qui est affiché
       dire(r.error ? 'err' : 'ok', r.error ? erreur(r.error) : decision === 'validee' ? 'Progression validée.' : 'Reprise demandée au professeur.'); recharger(); };
     document.querySelectorAll('[data-vvalider]').forEach(b => b.onclick = () => valider(b.dataset.vvalider, 'validee'));
     document.querySelectorAll('[data-vrevoir]').forEach(b => b.onclick = () => valider(b.dataset.vrevoir, 'a_revoir'));

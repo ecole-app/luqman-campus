@@ -63,8 +63,8 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   return public.est_admin()
       or (public.a_un_role(array['professeur_principal']::public.role_app[])
-          and exists (select 1 from public.eleves e join public.classes c on c.id = e.classe_id
-                      where e.id = p_eleve and c.prof_principal_id = auth.uid()));
+          and exists (select 1 from public.eleves e join public.classes c on c.id = e.classe_id join public.annees_scolaires a on a.id = c.annee_id and a.active
+                      where e.id = p_eleve and e.deleted_at is null and c.prof_principal_id = auth.uid()));
 end $$;
 revoke execute on function
   public.peut_noter(uuid), public.peut_noter_eval(uuid), public.peut_bilan(uuid), public.periode_est_verrouillee(uuid),
@@ -91,11 +91,11 @@ revoke all on public.conseils, public.conseil_eleves from anon;
 revoke all on public.photos_eleves from anon;
 revoke execute on function public.edt_donnees(uuid), public.controler_edt(uuid), public.enregistrer_edt(uuid, text, jsonb, jsonb),
   public.modifier_seance(uuid, uuid, uuid, boolean, boolean), public.publier_edt(uuid, date, date) from anon;
-revoke execute on function public.edt_semaine_de(date), public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
+revoke execute on function public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
   public.reporter_cours(uuid, timestamptz, text), public.echanger_cours(uuid, uuid, text) from anon;
 revoke execute on function public.peut_editer_enseignement(uuid), public.peut_ecrire_cahier(uuid), public.programme_en_vigueur(text, text, integer),
   public.donnees_pedagogie(uuid), public.ecrire_cahier(uuid, text, text, date, uuid, jsonb), public.cahier_eleve(uuid, date, date),
-  public.soumettre_progression(uuid), public.valider_progression(uuid, text, text), public.copier_fiche(uuid, uuid), public.alertes_programmes() from anon;
+  public.soumettre_progression(uuid), public.valider_progression(uuid, text, text, jsonb), public.copier_fiche(uuid, uuid), public.alertes_programmes() from anon;
 revoke all on public.programmes_officiels, public.sequences, public.fiches, public.cahier_textes from anon;
 revoke all on public.salles, public.creneaux, public.edt_regles, public.edt_versions, public.edt_seances from anon;
 revoke all on public.suivi_cahier, public.fiches_fichiers, public.verifications_programmes from anon;
@@ -111,7 +111,7 @@ revoke all on public.rubriques_appel, public.saisies_rubriques, public.suivis_ab
 
 -- ---- Étape 10 ----
 revoke execute on function public.regler_calcul_enseignement(uuid, numeric, numeric), public.donnees_releve(uuid, uuid),
-  public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid), public.arrondir_moyenne(numeric), public.calcul_ens_fige(uuid, uuid), public.periode_figee(uuid, uuid), public.engagement_fige(uuid, uuid, date), public.cle_reference(uuid) from anon;
+  public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid) from anon;
 revoke all on public.sous_matieres, public.appreciations_releve, public.parcours_eleves, public.engagements_eleves, public.anciens_bulletins from anon;
 
 -- ---- Étape 11 ----
@@ -150,3 +150,6 @@ revoke execute on function public.mes_enfants(), public.famille_edt(uuid, date, 
 
 -- ---- Réglages ----
 revoke select, update on public.parametres from anon;
+
+-- ---- Audit de sécurité complet (0038) ----
+revoke execute on function public.ine_des_eleves(), public.voit_regle_edt(text, uuid), public.fiche_diffusee(uuid, uuid), public.est_eleve_connecte(uuid) from anon;

@@ -111,7 +111,7 @@
   };
 
   // ---------- Export iCal (agenda du téléphone) ----------
-  const icsEchap = t => String(t == null ? '' : t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const icsEchap = t => String(t == null ? '' : t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n|\u2028|\u2029/g, '\\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
   const icsDate = iso => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   function plier(ligne) {
     const enc = new TextEncoder(); let out = '', cur = '', n = 0;

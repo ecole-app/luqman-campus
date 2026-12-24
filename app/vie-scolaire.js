@@ -55,8 +55,8 @@
   const nomEleve = e => `${e.nom} ${e.prenom}`;
   const eleveParId = id => S.eleves.find(e => e.id === id);
   const nomProf = id => { const p = V.profs.find(x => x.id === id); return p ? `${p.prenom} ${p.nom}` : 'un remplaçant'; };
-  const lire = (k, def) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? def; } catch { return def; } };
-  const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } };
+  const lire = (k, def) => LCStock.lire(k, def);
+  const ecrire = (k, v) => LCStock.ecrire(k, v);
   const estReseau = err => !navigator.onLine || /fetch|network|load failed|timeout|timed out|abort/i.test(String(err && (err.message || err)));
   const rpc = async (nom, args) => { const r = await sb.rpc(nom, args || {}); if (r.error) dire('err', estReseau(r.error) ? 'Pas de connexion : réessaie quand le réseau revient.' : r.error.message); return r; };
   const refaire = () => dessiner();
@@ -70,13 +70,13 @@
 
   // ---------- Hors ligne : file d'attente des saisies ----------
   const FILE = 'lc_file';
-  const file = () => lire(FILE, []);
+  const file = () => LCStock.file(FILE), ecrireFile = l => LCStock.ecrireFile(FILE, l);   // seulement ses propres saisies
   function enfiler(it) {
     let f = file();
     const meme = x => x.t === it.t && x.cours === it.cours && x.eleve_id === it.eleve_id && (x.rubrique || null) === (it.rubrique || null);
     const avant = f.find(meme);
     if (avant && it.t === 'pres' && avant.statut === it.statut) it.heure = avant.heure;   // compléter une sortie garde l'heure de sortie
-    f = f.filter(x => !meme(x)); f.push(it); ecrire(FILE, f); majBandeau();
+    f = f.filter(x => !meme(x)); f.push(it); ecrireFile(f); majBandeau();
   }
   const bandeau = document.createElement('div'); bandeau.className = 'hl'; bandeau.hidden = true;
   document.getElementById('nav').before(bandeau);
@@ -92,35 +92,41 @@
   async function synchroniser() {
     majBandeau();
     if (syncEnCours || !navigator.onLine || !file().length) return;
-    syncEnCours = true; let erreur = null;
+    syncEnCours = true; let erreur = null, reconnexion = false;
     try {
+      if (!(await LCStock.peutEnvoyer())) return;
       const parCours = {};
       file().filter(x => x.t === 'pres').forEach(x => (parCours[x.cours] = parCours[x.cours] || []).push(x));
       for (const [cours, l] of Object.entries(parCours)) {
         const r = await sb.rpc('synchroniser_presences', { p_cours: cours, p_changements: l.map(x => ({ eleve_id: x.eleve_id, statut: x.statut, autorise_par: x.autorise_par || '', recupere_par: x.recupere_par || '', heure: x.heure })) });
         if (r.error && estReseau(r.error)) return;
+        if (LCStock.refusConnexion(r.error)) { reconnexion = true; continue; }
         if (r.error) erreur = r.error.message; else if (r.data && r.data.raison) erreur = r.data.raison;
         // on ne retire que ce qui a été envoyé : une saisie faite pendant l'envoi reste dans la file
         const envoyes = new Set(l.map(x => [x.eleve_id, x.heure, x.statut, x.autorise_par, x.recupere_par].join('|')));
-        ecrire(FILE, file().filter(x => !(x.t === 'pres' && x.cours === cours && envoyes.has([x.eleve_id, x.heure, x.statut, x.autorise_par, x.recupere_par].join('|')))));
+        ecrireFile(file().filter(x => !(x.t === 'pres' && x.cours === cours && envoyes.has([x.eleve_id, x.heure, x.statut, x.autorise_par, x.recupere_par].join('|')))));
       }
       for (const x of file().filter(x => x.t === 'valider')) {
         const r = await sb.rpc('valider_appel', { p_cours: x.cours });
         if (r.error && estReseau(r.error)) return;
+        if (LCStock.refusConnexion(r.error)) { reconnexion = true; continue; }
         if (r.error) erreur = r.error.message;
-        ecrire(FILE, file().filter(y => !(y.t === 'valider' && y.cours === x.cours)));
+        ecrireFile(file().filter(y => !(y.t === 'valider' && y.cours === x.cours)));
       }
       for (const x of file().filter(x => x.t === 'rub')) {
         const r = await sb.rpc('basculer_rubrique', { p_cours: x.cours, p_eleve: x.eleve_id, p_rubrique: x.rubrique, p_actif: x.actif });
         if (r.error && estReseau(r.error)) return;
+        if (LCStock.refusConnexion(r.error)) { reconnexion = true; continue; }
         if (r.error) erreur = r.error.message; else if (r.data !== x.actif) erreur = 'une rubrique posée par une autre personne n’a pas pu être retirée (seules elle et la vie scolaire le peuvent)';
-        ecrire(FILE, file().filter(y => !(y.t === 'rub' && y.cours === x.cours && y.eleve_id === x.eleve_id && y.rubrique === x.rubrique && y.actif === x.actif && y.heure === x.heure)));
+        ecrireFile(file().filter(y => !(y.t === 'rub' && y.cours === x.cours && y.eleve_id === x.eleve_id && y.rubrique === x.rubrique && y.actif === x.actif && y.heure === x.heure)));
       }
+      if (reconnexion && !erreur) return dire('err', 'Des saisies attendent : reconnectez-vous pour les envoyer.');
       dire(erreur ? 'err' : 'ok', erreur ? 'Synchronisation : ' + erreur : 'Saisies faites hors ligne envoyées.');
       if (['appel', 'suivi'].includes(S.tab)) { await chargerCours(); if (V.ouvert) await chargerPresences(); refaire(); }
     } finally { syncEnCours = false; majBandeau(); }
   }
   window.addEventListener('online', synchroniser);
+  window.addEventListener('lc-compte', synchroniser);   // compte ouvert : ses saisies en attente partent
   window.addEventListener('offline', majBandeau);
   setInterval(synchroniser, 20000);
   setTimeout(synchroniser, 1500);

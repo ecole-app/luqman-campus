@@ -26,14 +26,14 @@
   // ---------- « Copier la liste » : chaque tableau de données se copie pour un tableur ----------
   // Copie en texte tabulé (se colle dans Excel ou LibreOffice) ; si le presse-papiers est refusé : téléchargement en CSV.
   // Une cellule qui commence par = + - @ (sauf un nombre) est neutralisée : pas de formule exécutée à l'ouverture.
-  const neutre = t => /^[=+\-@\t\r]/.test(t) && !/^-?\d+([.,]\d+)?$/.test(t) ? "'" + t : t;
+  const neutre = window.LCCellule;
   function lignesTableau(table) {
     return [...table.querySelectorAll('tr')].map(tr => [...tr.children].filter(c => /^T[DH]$/.test(c.tagName))
       .map(c => neutre((c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()))).filter(l => l.some(x => x));
   }
   async function copier(table, bouton) {
     const l = lignesTableau(table);
-    const tsv = l.map(x => x.map(c => c.replace(/\t/g, ' ')).join('\t')).join('\r\n');
+    const tsv = l.map(x => x.map(c => { c = c.replace(/\t/g, ' '); return c.includes('"') ? '"' + c.replace(/"/g, '""') + '"' : c; }).join('\t')).join('\r\n');
     try { await navigator.clipboard.writeText(tsv); bouton.textContent = `✓ ${l.length} ligne(s) copiée(s)`; }
     catch (e) {
       const csv = '﻿' + l.map(x => x.map(c => `"${c.replace(/"/g, '""')}"`).join(';')).join('\r\n');

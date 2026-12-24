@@ -413,3 +413,13 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Appli : `app/familles.js` (onglets famille, rangée unique pour un compte parent, choix de l'enfant, aperçu de la direction, réglages familles, onglet vie scolaire « Justifications des familles ») ; Responsables : « Créer l'accès parent », nouveau lien, désactiver / réactiver. Cache SW v47.
 - Tests base 411/411 (18 nouveaux, dont « un parent ne lit aucune table »), écrans 459/459 (26 nouveaux : aperçu de la direction, réglages, accès parent, justifications, connexion d’un parent).
 - **Pour installer sur le projet de test** : `0037`, puis relancer `acces_libre.sql` en entier, puis redéployer `gerer-comptes`. Sur le projet de test, l'accès libre ouvre tout à tout compte : l'isolement des familles n'y est pas visible, il est vérifié par les tests (sans accès libre).
+
+## 2026-12-24 — Audit de sécurité complet (outil Cloudflare) et corrections
+- Demande d'Ahmed : audit complet de l'appli avec `cloudflare/security-audit-skill`, puis correction. Compte rendu : `docs/AUDIT-2026-12.md`. 79 constats confirmés (aucun critique ni élevé), 7 écartés, aucune clé dans l'historique du dépôt.
+- Migration `0038_audit_securite_complet.sql` : double authentification exigée par la base pour tout compte qui l'a activée ; un professeur ne lit la vie scolaire que de ses classes ; INE réservé (`ine_des_eleves`) ; décisions et bulletins validés figés ; accès parents confirmés par le CPE (adresse et élèves), `rattacher_compte_parent` ; remplaçant = professeur ; `couper_sessions` et `journaliser_compte` réservées à la fonction serveur.
+- Appli : nouveau fichier `app/stockage.js` (copies et files hors ligne liées au compte) ; inactivité comptée aussi appli fermée ; mot de passe actuel demandé ; liens de connexion contrôlés ; exports protégés. `gerer-comptes` : sessions fermées, `LC_APP_URL` et `LC_ORIGINES` obligatoires. Cache SW v48.
+- Relecture indépendante des corrections : 12 points trouvés et corrigés (le plus gênant : l'appel du jour était bloqué dès que le bulletin était validé avant la fin du trimestre).
+- Les tests de la base tournent à une date fixe (`supabase/tests/horloge.mjs`, 10-12-2026) : ils échouaient pendant les vacances, faute de trimestre en cours.
+- Tests : base 431/431 (20 nouveaux), écrans 471/471 (12 nouveaux), fonction serveur 23/23, correcteur 8, appréciations 15, emploi du temps 17.
+- Points 99 à 102 ajoutés à `docs/A-VALIDER-AVEC-LE-DIRECTEUR.md`.
+- **Pour installer sur le projet de test** : `0037`, `0038`, puis `acces_libre.sql` en entier, secrets `LC_APP_URL` et `LC_ORIGINES`, puis redéployer `gerer-comptes`.
