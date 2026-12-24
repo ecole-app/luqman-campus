@@ -423,3 +423,9 @@ Demande d'Ahmed : aller au bout de l'étape 2 pour ne pas y revenir. Tout fait s
 - Tests : base 431/431 (20 nouveaux), écrans 471/471 (12 nouveaux), fonction serveur 23/23, correcteur 8, appréciations 15, emploi du temps 17.
 - Points 99 à 102 ajoutés à `docs/A-VALIDER-AVEC-LE-DIRECTEUR.md`.
 - **Pour installer sur le projet de test** : `0037`, `0038`, puis `acces_libre.sql` en entier, secrets `LC_APP_URL` et `LC_ORIGINES`, puis redéployer `gerer-comptes`.
+
+## 2026-12-24 — Migrations 0037 et 0038 installées sur le projet de test
+- `luqman-campus-dev` : `0037`, `0038`, `acces_libre.sql` en entier, variables `LC_APP_URL` et `LC_ORIGINES`, puis `gerer-comptes` redéployée.
+- Vérifié : la base peut fermer les sessions (droit de suppression sur `auth.sessions`, `couper_sessions` appelable par la clé secrète seulement), INE illisible dans la table pour un compte connecté, écrans et fonctions principales répondent en ligne, `gerer-comptes` refuse une demande sans connexion.
+- Pas encore vérifié : désactiver puis réactiver un vrai compte d'essai (il faut une connexion de la direction).
+- Constaté, sans lien avec l'audit : en mode test sans connexion, « Chiffres du jour » est indisponible, car `accueil_chiffres` (0035) n'est pas dans `acces_libre.sql`.
