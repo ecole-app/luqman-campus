@@ -87,7 +87,7 @@
   const moyPrev = id => { const e = C.prev && C.prev.eleves.find(x => x.id === id); return e ? n(e.moyenne) : null; };
   const duree = () => { if (!C.conseil) return ''; const f = C.conseil.fin ? new Date(C.conseil.fin) : new Date(); const m = Math.max(0, Math.round((f - new Date(C.conseil.debut)) / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
   const initiales = e => ((e.prenom || '').charAt(0) + (e.nom || '').charAt(0)).toUpperCase();
-  const photo = (e, classe) => C.photos[e.id] ? `<img class="${classe}" src="${C.photos[e.id]}" alt="Photo de ${esc(nomEl(e))}">` : `<div class="${classe}">${esc(initiales(e))}</div>`;
+  const photo = (e, classe) => C.photos[e.id] ? `<img class="${classe}" src="${esc(C.photos[e.id])}" alt="Photo de ${esc(nomEl(e))}">` : `<div class="${classe}">${esc(initiales(e))}</div>`;
   async function chargerPhotos() {
     C.photos = {}; const ids = eleves().map(e => e.id); if (!ids.length) return;
     const r = await sb.from('photos_eleves').select('eleve_id,image').in('eleve_id', ids);

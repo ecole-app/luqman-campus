@@ -950,7 +950,7 @@ await onglet('accueil'); await w(500);
 await clic('#ac-perso'); await w(300);
 await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
 await page.$eval('[data-ac-poignee="agenda"]', b => b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))); await w(400);
-const reg = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')));
+const reg = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).v);
 ok('personnaliser : blocs masqués et ordre gardés (sur l’appareil en mode test)', reg && reg.accueil.find(b => b.id === 'pense').on === false && reg.accueil.findIndex(b => b.id === 'agenda') < reg.accueil.findIndex(b => b.id === 'remplacements') && !(await page.$('#ac-pense')));
 await page.$eval('[data-ac-on="pense"]', c => c.click()); await w(400);
 await page.$eval('[data-ac-poignee="agenda"]', b => b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))); await w(300); await page.$eval('[data-ac-on="edt"]', c => c.click()); await w(300);
@@ -958,14 +958,14 @@ await page.$eval('[data-ac-poignee="agenda"]', b => b.dispatchEvent(new Keyboard
 { const pos = sel => page.$eval(sel, e => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   const a = await pos('[data-ac-poignee="chiffres"]'), b = await pos('[data-ac-poignee="raccourcis"]');
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x, (a.y + b.y) / 2, { steps: 4 }); await page.mouse.move(b.x, b.y + 14, { steps: 6 }); await page.mouse.up(); await w(600);
-  const o = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil.map(x => x.id));
+  const o = await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).v.accueil.map(x => x.id));
   ok('personnaliser : faire glisser la poignée change l’ordre des blocs', o.indexOf('chiffres') > o.indexOf('raccourcis'), o.join()); }
 await clic('#ac-raz'); await w(400);
-ok('personnaliser : « Rétablir par défaut » remet tous les blocs dans l’ordre d’origine', await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('lc_reglages_accueil')).accueil; return r.map(b => b.id).join() === 'chiffres,raccourcis,edt,cahiers,bulletins,remplacements,agenda,pense' && r.every(b => b.on); }));
+ok('personnaliser : « Rétablir par défaut » remet tous les blocs dans l’ordre d’origine', await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('lc_reglages_accueil')).v.accueil; return r.map(b => b.id).join() === 'chiffres,raccourcis,edt,cahiers,bulletins,remplacements,agenda,pense' && r.every(b => b.on); }));
 await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
-ok('pense-bête enregistré, affiché sans exécuter de code', await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).pense === 'Penser à la sortie VTT <b>vendredi</b>' && document.querySelector('#ac-pense').value.includes('<b>') && !document.querySelector('#ac-pense b')));
+ok('pense-bête enregistré, affiché sans exécuter de code', await page.evaluate(() => JSON.parse(localStorage.getItem('lc_reglages_accueil')).v.pense === 'Penser à la sortie VTT <b>vendredi</b>' && document.querySelector('#ac-pense').value.includes('<b>') && !document.querySelector('#ac-pense b')));
 await page.click('#ac-pense', { clickCount: 3 }); await page.keyboard.type('Écrit directement sur le post-it'); await w(1800);
-ok('pense-bête : post-it, enregistrement automatique pendant la frappe', await page.evaluate(() => !!document.querySelector('.ac-postit #ac-pense') && JSON.parse(localStorage.getItem('lc_reglages_accueil')).pense === 'Écrit directement sur le post-it' && /Gardé|Enregistré/.test(document.querySelector('#ac-pense-etat').textContent)));
+ok('pense-bête : post-it, enregistrement automatique pendant la frappe', await page.evaluate(() => !!document.querySelector('.ac-postit #ac-pense') && JSON.parse(localStorage.getItem('lc_reglages_accueil')).v.pense === 'Écrit directement sur le post-it' && /Gardé|Enregistré/.test(document.querySelector('#ac-pense-etat').textContent)));
 await page.$eval('#ac-pense', t => { t.value = 'Brouillon pas encore enregistré'; }); await clic('#ac-suiv'); await w(500);
 ok('pense-bête non enregistré gardé quand on change de semaine', await page.$eval('#ac-pense', t => t.value) === 'Brouillon pas encore enregistré');
 await clic('#ac-cette'); await w(400); await page.$eval('#ac-pense', t => { t.value = 'Penser à la sortie VTT <b>vendredi</b>'; }); await clic('#ac-pense-ok'); await w(300);
@@ -1258,6 +1258,8 @@ ok('services : volume horaire, sous-services et devoirs par période', /Karim Be
   await page.select('#r-classe', E.classe); await w(400); await page.select('#r-eleve', E.id); await w(500);
   ok('responsables : bouton « Créer l’accès parent » pour le responsable avec adresse, explication pour celui qui n’en a pas', !!(await page.$('[data-r-inviter="fa-r1"]')) && !(await page.$('[data-r-inviter="fa-r2"]')) && /Ajoutez son adresse/.test(await texte()));
   await clic('[data-r-inviter="fa-r1"]'); await w(500);
+  ok('responsables : avant de créer l’accès, le CPE voit l’adresse et les élèves que le parent verra', /Ce parent verra/.test(await texte()) && await page.evaluate(() => !(window.__AUTH.invocations || []).some(i => i.body.action === 'inviter_parent')));
+  await clic('[data-r-inviter="fa-r1"]'); await w(500);
   ok('responsables : accès parent créé → lien à transmettre, « Accès parent actif »', /Lien d’accès à l’espace familles pour Nadia Parent/.test(await texte()) && /type=invite/.test(await texte()) && /Accès parent actif/.test(await texte())
     && await page.evaluate(() => !!__DB.responsables_legaux.find(r => r.id === 'fa-r1').profil_id && __AUTH.invocations.at(-1).body.action === 'inviter_parent'));
   await clic('[data-r-cpt="desactiver"]'); await w(300);
@@ -1309,7 +1311,7 @@ await connecter('prof@exemple.test', 'mauvais');
 ok('connexion : mauvais mot de passe → message neutre', /Adresse ou mot de passe incorrect/.test(await tA()));
 await val('#c-email', 'prof@exemple.test'); await clA('#c-oubli');
 ok('connexion : mot de passe oublié → message neutre et retour vers l’appli', /Si un compte existe/.test(await tA()) && await pa.evaluate(() => __AUTH.resets[0].o.redirectTo.endsWith('/app/')));
-await pa.evaluate(() => localStorage.setItem('lc_file', JSON.stringify([{ x: 1 }])));
+await pa.evaluate(() => localStorage.setItem('lc_file', JSON.stringify([{ x: 1, u: '00000000-0000-0000-0000-0000000000c1', le: Date.now() }, { x: 2, u: 'un-autre-compte', le: Date.now() }, { x: 3, u: 'un-ancien-compte', le: Date.now() - 8 * 86400000 }])));
 await connecter('prof@exemple.test', 'Test-Prof-2026'); await w(400);
 const oProf = await ongletsA();
 ok('professeur : appli ouverte avec ses onglets seulement', ['appel', 'notes', 'pedagogie', 'compte'].every(k => oProf.includes(k)) && !['matieres', 'comptes', 'conservation', 'infirmerie', 'import'].some(k => oProf.includes(k)), oProf.join(','));
@@ -1319,9 +1321,14 @@ ok('déconnexion : saisies hors ligne en attente → avertissement avant de perd
 await val('#c-m1', 'faible'); await val('#c-m2', 'faible'); await clA('#c-mdp-ok');
 ok('mon compte : mot de passe trop faible refusé', /12 caractères/.test(await tA()));
 await val('#c-m1', 'Nouveau-Mdp-2026'); await val('#c-m2', 'Nouveau-Mdp-2026'); await clA('#c-mdp-ok');
+ok('mon compte : mot de passe actuel demandé', /mot de passe actuel/.test(await tA()) && await pa.evaluate(() => __AUTH.mdp === null));
+await val('#c-m0', 'Pas-le-bon-2026'); await clA('#c-mdp-ok');
+ok('mon compte : mauvais mot de passe actuel → rien ne change, session gardée', /actuel est incorrect/.test(await tA()) && await pa.evaluate(() => __AUTH.mdp === null && !!sessionStorage.getItem('lc_auth')));
+await val('#c-m0', 'Test-Prof-2026'); await clA('#c-mdp-ok');
 ok('mon compte : mot de passe changé', /Mot de passe changé/.test(await tA()) && await pa.evaluate(() => __AUTH.mdp === 'Nouveau-Mdp-2026'));
 await Promise.all([pa.waitForNavigation({ waitUntil: 'networkidle0' }), pa.$eval('#c-sortir2', b => b.click())]); await w(500);
-ok('déconnexion : retour à l’écran de connexion, données de l’appareil effacées', await pa.evaluate(() => !!document.querySelector('#c-form') && ![...Object.keys(localStorage), ...Object.keys(sessionStorage)].some(k => k.startsWith('lc_'))),
+ok('déconnexion : données effacées ; seules restent les saisies non envoyées d’un autre compte (7 jours au plus)', await pa.evaluate(() => !!document.querySelector('#c-form') && JSON.parse(localStorage.getItem('lc_file')).map(x => x.x).join() === '2'
+  && ![...Object.keys(localStorage).filter(k => k !== 'lc_file'), ...Object.keys(sessionStorage)].some(k => k.startsWith('lc_'))),
   await pa.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].join(',')));
 await connecter('direction@exemple.test', 'Test-Direction-2026'); await w(400);
 ok('direction : double authentification obligatoire avant tout accès (code QR + clé)', /double authentification est obligatoire/.test(await tA()) && await pa.evaluate(() => !document.querySelector('#c-qr').hidden && document.querySelector('#nav').hidden) && /JBSWY3DPEHPK3PXP/.test(await tA()));
@@ -1364,12 +1371,39 @@ await connecter('direction@exemple.test', 'Test-Direction-2026'); await w(400);
 ok('direction : reconnexion → seulement le code (déjà activé)', /Code de sécurité/.test(await tA()));
 await val('#c-code', '123456'); await clA('#c-ok'); await w(500);
 ok('direction : code accepté, appli ouverte', await pa.evaluate(() => !document.querySelector('#nav').hidden));
-await pa.goto(BASE + '#access_token=x&type=invite', { waitUntil: 'networkidle0' }); await w(600);
+// Un autre compte est ouvert : le lien ne le remplace pas sans demander
+await pa.goto('about:blank'); await pa.goto(BASE + '#access_token=x&type=invite', { waitUntil: 'networkidle0' }); await w(600);
+ok('lien d’un autre compte : on demande avant de changer, l’adresse est nettoyée', /Changer de compte/.test(await tA()) && /direction@exemple\.test/.test(await tA()) && await pa.evaluate(() => !location.hash));
+await clA('#c-rester'); await w(500);
+ok('lien d’un autre compte : « rester » garde le compte ouvert', await pa.evaluate(() => window.__LCAuth.compte && window.__LCAuth.compte.nom === 'Directeur'));
+await pa.goto('about:blank'); await pa.goto(BASE + '#access_token=x&type=magiclink', { waitUntil: 'networkidle0' }); await w(600);
+await pa.goto('about:blank'); await pa.goto(BASE + '?access_token=x&refresh_token=y&type=recovery#access_token=z&type=magiclink', { waitUntil: 'networkidle0' }); await w(600);
+ok('lien piégé (jetons après « ? ») : ignoré aussi, adresse nettoyée', await pa.evaluate(() => !location.hash && !/token|type/.test(location.search) && __AUTH.opts.auth.detectSessionInUrl === false && window.__LCAuth.compte.nom === 'Directeur'));
+ok('lien d’un type inconnu : ignoré, adresse nettoyée', await pa.evaluate(() => !location.hash && !!window.__LCAuth.compte));
+await pa.goto('about:blank'); await pa.goto(BASE + '#access_token=x&type=invite', { waitUntil: 'networkidle0' }); await w(600);
+await Promise.all([pa.waitForNavigation({ waitUntil: 'networkidle0' }), pa.$eval('#c-changer', b => b.click())]); await w(800);
 ok('invitation : la personne choisit son mot de passe', /Bienvenue sur Luqmân Campus/.test(await tA()));
 await val('#c-n1', 'Bienvenue-Nadia-2026'); await val('#c-n2', 'Bienvenue-Nadia-2026x'); await clA('#c-ok');
 ok('invitation : confirmation différente refusée', /pas identiques/.test(await tA()));
 await val('#c-n2', 'Bienvenue-Nadia-2026'); await clA('#c-ok'); await w(500);
 ok('invitation : mot de passe enregistré puis accès', await pa.evaluate(() => __AUTH.mdp === 'Bienvenue-Nadia-2026' && !location.hash));
+// Copies locales et absence (audit de sécurité)
+const copies = () => pa.evaluate(() => ({ l: Object.keys(localStorage).filter(k => /^lc_(cache|nb)_/.test(k)), s: Object.keys(sessionStorage).filter(k => /^lc_(cache|nb)_/.test(k)), ine: /"ine"/.test(sessionStorage.getItem('lc_cache_base') || '') }));
+const cp1 = await copies();
+ok('copies hors ligne : rangées avec l’onglet (pas sur l’appareil), liées au compte, sans INE', cp1.l.length === 0 && cp1.s.includes('lc_cache_base') && !cp1.ine && await pa.evaluate(() => JSON.parse(sessionStorage.getItem('lc_cache_base')).u === window.__LCAuth.uid), JSON.stringify(cp1));
+await pa.evaluate(() => { localStorage.setItem('lc_cache_base', JSON.stringify({ u: 'autre', v: { eleves: [{ nom: 'Secret' }] } })); localStorage.setItem('lc_nb_ev_x', '{"notes":[]}'); sessionStorage.setItem('lc_activite', JSON.stringify({ uid: window.__LCAuth.uid, a: Date.now() - 31 * 60000, min: 30 })); });
+await pa.reload({ waitUntil: 'networkidle0' }); await w(700);
+const cp2 = await copies();
+ok('absence de plus de 30 min : recharger la page ne prolonge pas la session ; plus aucune copie', /période sans activité/.test(await tA()) && await pa.evaluate(() => !!document.querySelector('#c-form') && !sessionStorage.getItem('lc_auth')) && cp2.l.length + cp2.s.length === 0, JSON.stringify(cp2));
+await connecter('direction@exemple.test', 'Test-Direction-2026'); await w(400);
+await pa.evaluate(() => { window.__LCAuth.dernier = Date.now() - 31 * 60000; }); await Promise.all([pa.waitForNavigation({ waitUntil: 'networkidle0' }), pa.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })))]); await w(500);
+ok('écran du code laissé ouvert : déconnecté aussi, un clic au retour ne relance pas le délai', /période sans activité/.test(await tA()));
+// Deux fenêtres du même compte (écran projeté du conseil) : se déconnecter ferme les deux
+await connecter('prof@exemple.test', 'Test-Prof-2026'); await w(500);
+await pa.evaluate(() => { const c = new BroadcastChannel('lc-session'); window.__recu = []; c.onmessage = e => sessionStorage.setItem('test_recu', JSON.stringify(e.data)); });
+await Promise.all([pa.waitForNavigation({ waitUntil: 'networkidle0' }), pa.evaluate(() => { const u = window.__LCAuth.uid; new BroadcastChannel('lc-session').postMessage({ t: 'sortie', uid: u }); })]); await w(500);
+ok('déconnexion reçue d’une autre fenêtre : celle-ci revient à la connexion et s’efface', await pa.evaluate(() => !!document.querySelector('#c-form') && !sessionStorage.getItem('lc_auth') && !Object.keys(sessionStorage).some(k => k.startsWith('lc_cache_'))));
+ok('exports : formules neutralisées, nombres gardés', await pa.evaluate(() => LCCellule('=1+1') === "'=1+1" && LCCellule('"=1+1') === "'\"=1+1" && LCCellule('\r@x').startsWith("'") && LCCellule('-3,5') === '-3,5' && LCCellule('Dupont') === 'Dupont'));
 await pa.evaluate(() => { Object.keys(sessionStorage).forEach(k => sessionStorage.removeItem(k)); Object.keys(localStorage).forEach(k => localStorage.removeItem(k)); });
 await pa.goto('about:blank'); await pa.goto(BASE + '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired', { waitUntil: 'networkidle0' }); await w(500);
 ok('lien expiré : message clair', /plus valable/.test(await tA()));

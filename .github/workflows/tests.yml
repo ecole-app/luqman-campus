@@ -1,5 +1,7 @@
 name: Tests
 on: [push, pull_request]
+permissions:
+  contents: read   # les tests n'ont besoin que de lire le dépôt
 jobs:
   base-de-donnees:
     runs-on: ubuntu-latest

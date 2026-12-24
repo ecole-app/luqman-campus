@@ -1,5 +1,6 @@
 // Tests des droits et de l'horodatage (étape 0a). Lance : npm run test:db
 // Base PostgreSQL locale en mémoire (PGlite), avec un faux "auth" qui imite Supabase.
+import './horloge.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 
@@ -8,12 +9,13 @@ await db.exec(`
   create schema auth;
   create table auth.users (id uuid primary key, email text, last_sign_in_at timestamptz, banned_until timestamptz);
   create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid, status text, factor_type text default 'totp');
+  create table auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   create function auth.jwt() returns jsonb language sql stable as
     $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
-  create role anon nologin; create role authenticated nologin;
-  grant usage on schema auth to anon, authenticated; grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  grant usage on schema auth, public to anon, authenticated, service_role; grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
   -- Comme sur Supabase : droits par défaut accordés à anon et authenticated sur tout nouvel objet du schéma public.
   alter default privileges in schema public grant all on tables to anon, authenticated;
   alter default privileges in schema public grant all on sequences to anon, authenticated;
@@ -56,6 +58,7 @@ await db.exec(readFileSync(new URL('../migrations/0034_charge_devoirs.sql', impo
 await db.exec(readFileSync(new URL('../migrations/0035_accueil_chiffres.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0036_fiches_parents.sql', import.meta.url), 'utf8'));
 await db.exec(readFileSync(new URL('../migrations/0037_espace_familles_parents.sql', import.meta.url), 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/0038_audit_securite_complet.sql', import.meta.url), 'utf8'));
 
 const U = { gest:'00000000-0000-0000-0000-000000000001', dir:'00000000-0000-0000-0000-000000000002',
   prof:'00000000-0000-0000-0000-000000000003', eleve:'00000000-0000-0000-0000-000000000004',
@@ -73,7 +76,7 @@ async function as(user, sql, aal = 'aal2') {
     select set_config('request.jwt.claims', '${user === 'anon' ? '' : JSON.stringify({ aal })}', false)`);
   try { return { ok: true, res: await db.query(sql) }; }
   catch (e) { return { ok: false, err: e.message }; }
-  finally { await db.exec('reset role'); }
+  finally { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); select set_config('request.jwt.claims', '', false)`); }
 }
 
 let n = 0, fails = 0;
@@ -116,7 +119,7 @@ await db.exec(`
 await test('une seule année scolaire peut être active', async () => { const r = await as('dir', `insert into annees_scolaires(libelle,debut,fin,active) values ('2027-2028','2027-09-01','2028-07-04', true)`); return !r.ok; });
 await test('un élève ne voit que sa propre fiche', async () => { const r = await as('eleve', 'select nom from eleves'); return r.ok && r.res.rows.length === 1 && r.res.rows[0].nom === 'Ferhat'; });
 await test('un élève ne voit pas les classes', async () => { const r = await as('eleve', 'select * from classes'); return !r.ok || r.res.rows.length === 0; });
-await test('un professeur lit les élèves et les classes', async () => { const a = await as('prof', 'select * from eleves'); const b = await as('prof', 'select * from classes'); return a.ok && a.res.rows.length === 2 && b.ok && b.res.rows.length === 2; });
+await test('un professeur lit les élèves et les classes', async () => { const a = await as('prof', 'select id, nom, prenom, classe_id from eleves'); const b = await as('prof', 'select * from classes'); return a.ok && a.res.rows.length === 2 && b.ok && b.res.rows.length === 2; });
 await test('un professeur ne modifie pas un élève', async () => { const r = await as('prof', `update eleves set nom='X' returning id`); return !r.ok || r.res.rows.length === 0; });
 await test('un professeur ne crée pas de classe', async () => { const r = await as('prof', `insert into classes(annee_id,niveau,nom) select id,'4e','4e A' from annees_scolaires`); return !r.ok; });
 await test('la direction crée une matière et un enseignement', async () => {
@@ -718,7 +721,7 @@ await test('bilan de fin de cycle : fermé aux visiteurs sans connexion et aux �
 const IMG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 await test('photo : la direction ajoute, remplace et retire la photo d’un élève', async () => {
   const a = await as('dir', `insert into photos_eleves(eleve_id, image) values ('${sarah}', '${IMG}') returning eleve_id`);
-  const b = await as('dir', `update photos_eleves set image='${IMG}AA' where eleve_id='${sarah}' returning eleve_id`);
+  const b = await as('dir', `update photos_eleves set image='${IMG.replace('/9j/4AAQ', '/9j/4AAR')}' where eleve_id='${sarah}' returning eleve_id`);
   const c = await as('dir', `delete from photos_eleves where eleve_id='${adam}' returning eleve_id`);
   return a.ok && b.ok && b.res.rows.length === 1 && c.ok; });
 await test('photo : lue par le personnel (professeur, vie scolaire) ; ni par un élève, ni sans connexion', async () => {
@@ -846,6 +849,7 @@ await test('pédagogie : données d’un enseignement (programme en vigueur, soc
   const r3 = await as('eleve', `select donnees_pedagogie('${ensEps}')`);
   return r.ok && d.discipline === 'EPS' && d.programme.reference === 'BO n° 31 du 30-7-2020' && d.competences.length >= 8 && d.competences.some(k => k.code === 'D1.4') && d.enseignement.peut_editer === true && r2.ok && d2.enseignement.peut_editer === false && !r3.ok; });
 let seqId;
+const vuesProg = async ens => `'${JSON.stringify((await db.query(`select id, updated_at::text as version from sequences where enseignement_id = '${ens}' and statut = 'soumise'`)).rows)}'::jsonb`;
 await test('progression : le professeur ajoute une séquence rattachée au programme et au socle ; pas un collègue', async () => {
   const pid = (await un(`select id from programme_en_vigueur('EPS', '5e', 2026)`)).id, k = (await un(`select id from competences where cycle=4 and code='D1.4'`)).id;
   const a = await as('prof', `insert into sequences(enseignement_id, programme_id, titre, partie_programme, competences, date_debut, date_fin, nb_seances) values ('${ensEps}', '${pid}', 'Demi-fond', 'Produire une performance optimale, mesurable à une échéance donnée', '{${k}}', '2026-09-07', '2026-10-16', 10) returning id, statut`);
@@ -858,15 +862,16 @@ await test('progression : le professeur ajoute une séquence rattachée au progr
 await test('progression : soumise, reprise demandée avec un commentaire, puis validée ; modifiée ensuite, elle repasse en brouillon', async () => {
   const a = await as('prof', `select soumettre_progression('${ensEps}') n`);
   const b = await as('dir', `select valider_progression('${ensEps}', 'a_revoir', '')`);
-  const c = await as('dir', `select valider_progression('${ensEps}', 'a_revoir', 'Préciser l''évaluation finale')`);
+  const c = await as('dir', `select valider_progression('${ensEps}', 'a_revoir', 'Préciser l''évaluation finale', ${await vuesProg(ensEps)})`);
   const x = await un(`select statut, commentaire_direction from sequences where id='${seqId}'`);
   const d = await as('prof', `update sequences set commentaire_direction='effacé' where id='${seqId}'`); const y = await un(`select commentaire_direction from sequences where id='${seqId}'`);
   await as('prof', `select soumettre_progression('${ensEps}')`);
   const e = await as('prof', `select valider_progression('${ensEps}', 'validee', null)`);
-  const f = await as('dir', `select valider_progression('${ensEps}', 'validee', null) n`);
+  const sansVue = await as('dir', `select valider_progression('${ensEps}', 'validee', null) n`);
+  const f = await as('dir', `select valider_progression('${ensEps}', 'validee', null, ${await vuesProg(ensEps)}) n`);
   const z = await un(`select statut from sequences where id='${seqId}'`);
   await as('prof', `update sequences set nb_seances=12 where id='${seqId}'`); const w = await un(`select statut from sequences where id='${seqId}'`);
-  return a.ok && a.res.rows[0].n === 1 && !b.ok && c.ok && x.statut === 'a_revoir' && x.commentaire_direction === 'Préciser l\'évaluation finale' && y.commentaire_direction === 'Préciser l\'évaluation finale'
+  return a.ok && a.res.rows[0].n === 1 && !b.ok && c.ok && !sansVue.ok && /relis-la/.test(sansVue.err) && x.statut === 'a_revoir' && x.commentaire_direction === 'Préciser l\'évaluation finale' && y.commentaire_direction === 'Préciser l\'évaluation finale'
     && !e.ok && f.ok && z.statut === 'validee' && w.statut === 'brouillon'; });
 await test('alertes : pas de progression, progression sur un programme plus en vigueur, nouveau programme à la rentrée prochaine', async () => {
   await db.exec(`insert into programmes_officiels(discipline, niveau, libelle, reference, rentree_debut, rentree_fin, officiel) values ('EPS', '5e', 'Ancien test', 'BO ancien test', 2016, 2025, false)`);
@@ -1231,10 +1236,10 @@ await test('audit (relecture) : le cahier de textes ne peut pas reprendre la fic
 await test('audit (relecture) : un élève n’écrit pas dans la bibliothèque des modèles ; pas d’usurpation de signature ni de commentaire de la direction', async () => {
   const a = await as('eleve', `insert into modeles_evaluation(titre, bareme, partage) values ('Modèle piégé', 20, true)`);
   await as('prof', `update fiches set auteur_nom='Direction' where id='${ficheId}'`); const nom = await un(`select auteur_nom from fiches where id='${ficheId}'`);
-  const b = await as('prof', `insert into sequences(enseignement_id, titre, commentaire_direction) values ('${ensEps}', 'Usurpation', 'Validé par la direction') returning commentaire_direction`);
+  const b = await as('prof', `insert into sequences(enseignement_id, titre, commentaire_direction) values ('${ensEps}', 'Usurpation', 'Validé par la direction')`); const usurp = await un(`select commentaire_direction from sequences where titre='Usurpation'`);
   const c = await as('prof', `insert into fiches(enseignement_id, titre) values ('${ensMath}', 'Chez un collègue')`);
   await db.exec(`delete from sequences where titre='Usurpation'`);
-  return !a.ok && nom.auteur_nom === 'Test Benali' && b.ok && b.res.rows[0].commentaire_direction === null && !c.ok || JSON.stringify({ a: a.ok, nom: nom.auteur_nom, b: b.res?.rows, c: c.ok }); });
+  return !a.ok && nom.auteur_nom === 'Test Benali' && b.ok && usurp.commentaire_direction === null && !c.ok || JSON.stringify({ a: a.ok, nom: nom.auteur_nom, b: b.err, c: c.ok }); });
 await test('audit (relecture) : un compte désactivé ne modifie plus ses incidents ni ses observations', async () => {
   const i = (await as('prof', `insert into incidents(description, lieu) values ('Incident test audit', 'cour') returning id`));
   const o = (await as('prof', `insert into observations(eleve_id, texte) values ('${sarah}', 'Obs audit') returning id`));
@@ -1445,14 +1450,14 @@ await test('accès libre : l’emploi du temps est utilisable sans connexion (do
   const e = await as('anon', `insert into salles(nom) values ('Salle libre') returning id`);
   return a.ok && b.ok && c.ok && d.ok && d.res.rows.length === 0 && e.ok; });
 await test('accès libre : reports, échanges, droits et semaine A/B utilisables sans connexion', async () => {
-  const a = await as('anon', `select reporter_cours('${coursA[2]}', '2027-02-08 09:00+01')`); const b = await as('anon', `select mes_droits_edt() d`); const c = await as('anon', `select edt_semaine_de('2027-01-04') s`);
+  const a = await as('anon', `select reporter_cours('${coursA[2]}', '2027-02-08 09:00+01')`); const b = await as('anon', `select mes_droits_edt() d`); const c = await as('anon', `select edt_donnees()->>'semaine_courante' s`);
   const d = await as('anon', `insert into edt_regles(cible_type, cible_id, jour) values ('professeur', '${U.prof}', 2) returning id`);
   return a.ok && b.ok && c.ok && d.ok; });
 await test('accès libre : l’espace pédagogique est utilisable sans connexion (données, séquence, fiche, cahier, alertes)', async () => {
   const a = await as('anon', `select donnees_pedagogie('${ensMath}') d`); const b = await as('anon', `insert into sequences(enseignement_id, titre) values ('${ensMath}', 'Libre') returning id`);
   const c = await as('anon', `insert into fiches(enseignement_id, titre) values ('${ensMath}', 'Fiche libre') returning id`);
   const d = await as('anon', `select ecrire_cahier('${coursPasse[1]}', 'Libre', null)`); const e = await as('anon', `select * from alertes_programmes()`);
-  const f = await as('anon', `select soumettre_progression('${ensMath}')`); const g = await as('anon', `select valider_progression('${ensMath}', 'validee')`);
+  const f = await as('anon', `select soumettre_progression('${ensMath}')`); const g = await as('anon', `select valider_progression('${ensMath}', 'validee', null, ${await vuesProg(ensMath)})`);
   return a.ok && b.ok && c.ok && d.ok && e.ok && f.ok && g.ok; });
 await test('accès libre : suivi vu / fait, devoirs de la semaine, fichiers des fiches et contrôle annuel utilisables sans connexion', async () => {
   await db.exec(`delete from fiches_fichiers where nom='annexe0.pdf'`);
@@ -1612,10 +1617,11 @@ await test('comptes : règles de la fonction serveur (gestionnaire protégé, pa
   const attendu = [true, false, true, true, false, false, true, false, false, false];
   const ap = await as('anon', `select peut_gerer_compte('inviter')`); const a1 = await as('dir', `select peut_gerer_compte('desactiver', '${U.prof}') v`, 'aal1');
   return JSON.stringify(r) === JSON.stringify(attendu) && !ap.ok && a1.res?.rows[0].v === false ? true : JSON.stringify(r); });
-await test('comptes : les actions de la fonction serveur sont inscrites au journal (et refusées sans droit)', async () => {
-  const a = await as('dir', `select journaliser_compte('desactiver', '${U.prof}')`); const b = await as('prof', `select journaliser_compte('desactiver', '${U.prof2}')`);
-  const j = await db.query(`select auteur, operation from journal_audit where table_nom='comptes' and ligne_id='${U.prof}'`);
-  return a.ok && !b.ok && j.rows.length === 1 && j.rows[0].auteur === U.dir && j.rows[0].operation === 'DESACTIVER'; });
+await test('comptes : journal des actions et coupure des sessions réservés à la fonction serveur (clé secrète)', async () => {
+  const refus = []; for (const u of ['gest', 'dir', 'prof', 'anon']) { refus.push((await as(u, `select journaliser_compte('desactiver', '${U.prof}', '${U.dir}')`)).ok); refus.push((await as(u, `select couper_sessions('${U.prof}')`)).ok); }
+  await db.exec(`insert into auth.sessions(user_id) values ('${U.prof}'), ('${U.prof}'), ('${U.dir}'); set role service_role; select journaliser_compte('desactiver', '${U.prof}', '${U.dir}'); select couper_sessions('${U.prof}'); reset role`);
+  const j = await db.query(`select auteur, operation from journal_audit where table_nom='comptes' and ligne_id='${U.prof}'`), reste = await db.query(`select user_id from auth.sessions`);
+  return refus.every(x => !x) && j.rows.length === 1 && j.rows[0].auteur === U.dir && j.rows[0].operation === 'DESACTIVER' && reste.rows.length === 1 && reste.rows[0].user_id === U.dir || JSON.stringify([refus, j.rows, reste.rows]); });
 const NOUVEAU = '00000000-0000-0000-0000-0000000000a1';
 await db.exec(`insert into auth.users(id, email) values ('${NOUVEAU}', 'nouveau@exemple.test')`);
 await test('comptes : profil d’un invité créé avec ses rôles, élève et gestionnaire refusés', async () => {
@@ -1857,8 +1863,9 @@ await test('relecture : le professeur ne modifie, n’annule ni ne détache son 
   const a = await as('prof', `update punitions set statut='annulee' where id='${EX1}'`); const b = await as('prof', `update punitions set cours_id=null where id='${EX1}'`);
   const c = await as('prof', `update punitions set type='Devoir supplémentaire' where id='${EX1}'`);
   const d0 = await as('vs2', `update punitions set statut='annulee' where id='${EX1}'`);
-  const d = await as('cpe', `update punitions set statut='annulee' where id='${EX1}' returning statut`); await db.exec(`update punitions set statut='faite' where id='${EX1}'`);
-  return !a.ok && !b.ok && !c.ok && !d0.ok && /CPE/.test(d0.err) && d.ok && d.res.rows[0].statut === 'annulee'; });
+  const d = await as('cpe', `update punitions set statut='annulee' where id='${EX1}' returning statut`);
+  const e = await as('vs2', `update punitions set statut='faite' where id='${EX1}'`), e2 = await as('vs2', `select accueillir_exclu('${EX1}')`); await as('cpe', `update punitions set statut='faite' where id='${EX1}'`);
+  return !a.ok && !b.ok && !c.ok && !d0.ok && /CPE/.test(d0.err) && d.ok && d.res.rows[0].statut === 'annulee' && !e.ok && !e2.ok; });
 await test('relecture : exclusion et rubrique refusées sur un cours annulé ; exclusion refusée hors du jour du cours, rubrique au-delà de 7 jours', async () => {
   const KA = await nouveauCours('ens_prof', -20, `annule=true`); const KH = await nouveauCours('ens_prof', -2 * 24 * 60); const KV = await nouveauCours('ens_prof', -9 * 24 * 60);
   const a = await as('prof', `select exclure_de_cours('${KA}', '${sarah}', 'Cours annulé : refus attendu')`); const b = await as('prof', `select basculer_rubrique('${KA}', '${sarah}', '${RUB['Travail non fait']}', true)`);
@@ -1953,13 +1960,13 @@ await test('bulletin : sous-matières de la matière et moyennes de l’élève 
   const en = d.enseignements.find(x => x.id === SVA), a = d.eleves.find(x => x.id === ali);
   return en.sous_matieres.length === 2 && en.sous_matieres[0].libelle === 'Cours' && Number(a.resultats[SVA].sous[SM.Cours]) === 10 && Number(a.resultats[SVA].sous[SM.TP]) === 16
     && Number(a.resultats[SVA].moyenne) === 12.25 && a.resultats[SVA].nb === 3 && Array.isArray(a.parcours) && Array.isArray(a.engagements) && d.afficher_parcours === true || JSON.stringify(a.resultats[SVA]); });
-await test('calcul figé : période verrouillée → le professeur ne change plus coefficients ni sous-matières, la direction oui', async () => {
+await test('calcul figé : période verrouillée → le professeur ne change plus coefficients ni sous-matières (nom compris), la direction oui', async () => {
   await db.exec(`update periodes set verrouillee = true where id = '${T1}'`);
   const a = await as('prof', `update sous_matieres set coefficient = 3 where id = '${SM.Cours}' returning id`); const b = await as('prof', `select regler_calcul_enseignement('${HG}', 1, 1)`);
   const c = await as('prof', `update sous_matieres set libelle = 'Cours magistral' where id = '${SM.Cours}' returning id`);
   const d = await as('dir', `update sous_matieres set coefficient = 2 where id = '${SM.Cours}' returning id`);
   await db.exec(`update periodes set verrouillee = false where id = '${T1}'`);
-  return !a.ok && !b.ok && c.ok && c.res.rows.length === 1 && d.ok && d.res.rows.length === 1 || JSON.stringify([a.ok, b.ok, c.err, d.err]); });
+  return !a.ok && !b.ok && !c.ok && d.ok && d.res.rows.length === 1 || JSON.stringify([a.ok, b.ok, c.err, d.err]); });
 
 await test('relevé : appréciation par le professeur de la matière, pas par un collègue, élève de la classe seulement, longueur limitée', async () => {
   const a = await as('prof', `insert into appreciations_releve(eleve_id, enseignement_id, periode_id, texte) values ('${ali}', '${HG}', '${T1}', ' Bon trimestre ') returning texte, auteur_id`);
@@ -2249,7 +2256,7 @@ await test('étape 13 — orientation : vœux (3 rangs), proposition du conseil,
   const lect = {}; for (const u of ['prof2', 'cpe', 'prof', 'vs2', 'eleve']) lect[u] = await nbLignes(u, 'select 1 from orientation_voeux');
   const dl = await nbLignes('prof', 'select 1 from orientation_decisions');
   return v.every(r => r.ok) && !r4.ok && !dup.ok && !voie.ok && !ph.ok && prop.ok && !dpp.ok && !upd.ok && dir.ok && dir.res.rows[0].decision === 'seconde_generale_techno' && !after.ok
-    && meme.ok && meme.res.rows[0].avis_conseil === 'Avis réservé' && !fu.ok && lect.prof2 === 3 && lect.cpe === 3 && lect.prof === 0 && lect.vs2 === 0 && lect.eleve === 0 && dl === 0
+    && !meme.ok && /décision d'orientation est prise/.test(meme.err) && !fu.ok && lect.prof2 === 3 && lect.cpe === 3 && lect.prof === 0 && lect.vs2 === 0 && lect.eleve === 0 && dl === 0
     || JSON.stringify([v.map(r => r.ok), r4.ok, dup.ok, voie.ok, ph.ok, prop.err, dpp.ok, upd.ok, dir.err, after.ok, meme.err, fu.ok, lect, dl]); });
 await test('étape 13 — fiche de suivi sur plusieurs années : tout le dossier, jamais pour un autre professeur', async () => {
   await db.exec(`insert into brevet_fiches(eleve_id, annee_id, voie) values ('${e12a}', '${anneeAct}', 'dnb_general')`);
@@ -2393,10 +2400,10 @@ await test('0031 — orientation : enregistrement atomique, rien de vide créé,
   const a = await f('prof2', '{"seconde_pro","cap",""}', 'cap', 'Avis'), v1 = await un(`select count(*)::int n from orientation_voeux where eleve_id = '${e12b}'`);
   const mauvais = await f('prof2', '{"autre","inconnue",""}', 'cap', 'Autre avis'), v2 = await un(`select (select voie from orientation_voeux where eleve_id = '${e12b}' and rang = 1) r1, (select avis_conseil from orientation_decisions where eleve_id = '${e12b}') avis`);
   const dec = await f('prof2', '{"seconde_pro","cap",""}', 'cap', 'Avis', true, 'cap', '2026-06-10'), dir = await f('dir', '{"seconde_pro","cap",""}', 'cap', 'Avis', true, 'cap', '2026-06-10');
-  const sans = await f('prof2', '{"seconde_pro","",""}', 'cap', 'Avis 2'), fin = await un(`select decision, avis_conseil, (select count(*)::int from orientation_voeux where eleve_id = '${e12b}') v from orientation_decisions where eleve_id = '${e12b}'`);
+  const sans = await f('prof2', '{"seconde_pro","",""}', 'cap', 'Avis 2'), idem = await f('prof2', '{"seconde_pro","cap",""}', 'cap', 'Avis'), fin = await un(`select decision, avis_conseil, (select count(*)::int from orientation_voeux where eleve_id = '${e12b}') v from orientation_decisions where eleve_id = '${e12b}'`);
   const anon = await as('anon', `select enregistrer_orientation('${e12b}', 'provisoire', '{"","",""}'::text[], null, null)`);
   await as('dir', `delete from orientation_decisions where eleve_id = '${e12b}'`); await db.exec(`delete from orientation_voeux where eleve_id = '${e12b}'`);
-  return vide.ok && nv.v === 0 && nv.d === 0 && a.ok && v1.n === 2 && !mauvais.ok && v2.r1 === 'seconde_pro' && v2.avis === 'Avis' && !dec.ok && dir.ok && sans.ok && fin.decision === 'cap' && fin.avis_conseil === 'Avis 2' && fin.v === 1 && !anon.ok
+  return vide.ok && nv.v === 0 && nv.d === 0 && a.ok && v1.n === 2 && !mauvais.ok && v2.r1 === 'seconde_pro' && v2.avis === 'Avis' && !dec.ok && dir.ok && !sans.ok && idem.ok && fin.decision === 'cap' && fin.avis_conseil === 'Avis' && fin.v === 2 && !anon.ok
     || JSON.stringify([vide.err, nv, a.err, v1, mauvais.ok, v2, dec.ok, dir.err, sans.err, fin, anon.ok]); });
 // ---------- Étape 14 : annuaire, responsables légaux, notifications, accessibilité ----------
 const S14 = {};
@@ -2551,21 +2558,22 @@ await test('étape 15 — fiche du responsable : la vie scolaire ne peut pas lie
   if (d.ok) await db.exec(`delete from responsables_legaux where id = '${d.res.rows[0].id}'`);
   return !a.ok && !b.ok && c.ok && c.res.rows.length === 1 && d.ok || JSON.stringify([a.ok, b.ok, c.err, d.err]); });
 
+const mailDe = async r => (await un(`select coalesce(email, '') e from responsables_legaux where id = '${r}'`)).e;
 await test('étape 15 — invitation d’un parent : CPE et direction seulement ; adresse et autorité parentale obligatoires', async () => {
-  const ok1 = await fam('cpe', `infos_invitation_parent('${S14.r1}')`), ok2 = await fam('dir', `infos_invitation_parent('${S14.r1}')`);
-  const refus = []; for (const u of ['vs2', 'prof', 'prof2', 'eleve', 'anon']) refus.push(await fam(u, `infos_invitation_parent('${S14.r1}')`));
-  const sansMail = await fam('cpe', `infos_invitation_parent('${S14.r2}')`), sansAutorite = await fam('cpe', `infos_invitation_parent('${F15.r4}')`);
+  const ok1 = await fam('cpe', `infos_invitation_parent('${S14.r1}', 'Karim@exemple.test')`), ok2 = await fam('dir', `infos_invitation_parent('${S14.r1}', 'Karim@exemple.test')`);
+  const refus = []; for (const u of ['vs2', 'prof', 'prof2', 'eleve', 'anon']) refus.push(await fam(u, `infos_invitation_parent('${S14.r1}', 'Karim@exemple.test')`));
+  const sansMail = await fam('cpe', `infos_invitation_parent('${S14.r2}', '${await mailDe(S14.r2)}')`), sansAutorite = await fam('cpe', `infos_invitation_parent('${F15.r4}', '${await mailDe(F15.r4)}')`);
   return ok1.ok && val(ok1).email === 'karim@exemple.test' && ok2.ok && refus.every(r => !r.ok) && !sansMail.ok && /adresse/.test(sansMail.err) && !sansAutorite.ok && /autorité/.test(sansAutorite.err)
     || JSON.stringify([ok1.err, ok2.err, refus.map(r => r.ok), sansMail.err, sansAutorite.err]); });
 
 await test('étape 15 — création du compte parent : profil, rôle parent et lien avec la fiche ; une seule fois ; jamais sur un compte existant ni d’une autre adresse', async () => {
-  const prof = await fam('prof', `creer_compte_parent('${U.par1}', '${S14.r1}')`), aed = await fam('vs2', `creer_compte_parent('${U.par1}', '${S14.r1}')`);
-  const mail = await fam('cpe', `creer_compte_parent('${U.par2}', '${F15.r3}')`);              // adresse du compte ≠ adresse de la fiche
-  const a = await fam('cpe', `creer_compte_parent('${U.par1}', '${S14.r1}')`);
-  const b = await fam('cpe', `creer_compte_parent('${U.par2}', '${S14.r1}')`);                // déjà un accès
-  const c = await fam('cpe', `creer_compte_parent('${U.prof}', '${F15.r3}')`);                // compte du personnel : refusé
-  const d = await fam('cpe', `creer_compte_parent(gen_random_uuid(), '${F15.r3}')`);          // compte inconnu
-  const e = await fam('dir', `creer_compte_parent('${U.par3}', '${F15.r3}')`);
+  const prof = await fam('prof', `creer_compte_parent('${U.par1}', '${S14.r1}', '${await mailDe(S14.r1)}', array['${e12a}','${e12b}']::uuid[])`), aed = await fam('vs2', `creer_compte_parent('${U.par1}', '${S14.r1}', '${await mailDe(S14.r1)}', array['${e12a}','${e12b}']::uuid[])`);
+  const mail = await fam('cpe', `creer_compte_parent('${U.par2}', '${F15.r3}', '${await mailDe(F15.r3)}', array['${e12a}','${e12b}']::uuid[])`);              // adresse du compte ≠ adresse de la fiche
+  const a = await fam('cpe', `creer_compte_parent('${U.par1}', '${S14.r1}', '${await mailDe(S14.r1)}', array['${e12a}','${e12b}']::uuid[])`);
+  const b = await fam('cpe', `creer_compte_parent('${U.par2}', '${S14.r1}', '${await mailDe(S14.r1)}', array['${e12a}','${e12b}']::uuid[])`);                // déjà un accès
+  const c = await fam('cpe', `creer_compte_parent('${U.prof}', '${F15.r3}', '${await mailDe(F15.r3)}', array['${e12a}','${e12b}']::uuid[])`);                // compte du personnel : refusé
+  const d = await fam('cpe', `creer_compte_parent(gen_random_uuid(), '${F15.r3}', '${await mailDe(F15.r3)}', array['${e12a}','${e12b}']::uuid[])`);          // compte inconnu
+  const e = await fam('dir', `creer_compte_parent('${U.par3}', '${F15.r3}', '${await mailDe(F15.r3)}', array['${e12a}','${e12b}']::uuid[])`);
   await db.exec(`insert into profils(id, nom, prenom) values ('${U.par4}', 'Ferhat', 'Oncle'); insert into user_roles(user_id, role) values ('${U.par4}', 'parent'); update responsables_legaux set profil_id = '${U.par4}' where id = '${F15.r4}'`);
   const roles = await db.query(`select role::text from user_roles where user_id = '${U.par1}'`), lien = await un(`select profil_id from responsables_legaux where id = '${S14.r1}'`);
   const fiche = await fam('vs2', `responsables_eleve('${e12a}')`), k = (val(fiche) || []).find(x => x.responsable_id === S14.r1);
@@ -2680,7 +2688,7 @@ await test('étape 15 — la vie scolaire traite les demandes : refus motivé, a
   const refus = await fam('vs2', `traiter_justifications(array['${d2.id}']::uuid[], false, 'Certificat demandé')`);
   const acc = await fam('vs2', `traiter_justifications(array['${d1.id}']::uuid[], true)`);
   const pr = await un(`select justifiee, motif, justifie_par from presences where id = '${P15.c1a}'`);
-  // Autre motif : la précision de la famille est gardée sur la fiche
+  // Autre motif : la précision de la famille reste dans sa demande (vie scolaire), les professeurs ne la lisent pas
   await db.exec(`insert into cours(id, enseignement_id, debut, fin) values ('00000000-0000-0000-0000-0000000015c5', '${ensMath}', '2026-11-19 08:00+01', '2026-11-19 08:55+01'),
       ('00000000-0000-0000-0000-0000000015c6', '${ensMath}', '2026-11-19 10:00+01', '2026-11-19 10:55+01');
     insert into presences(cours_id, eleve_id, statut) values ('00000000-0000-0000-0000-0000000015c5', '${e12a}', 'absent'), ('00000000-0000-0000-0000-0000000015c6', '${e12a}', 'absent');
@@ -2695,7 +2703,7 @@ await test('étape 15 — la vie scolaire traite les demandes : refus motivé, a
   const v = val(await fam('par1', `famille_vie_scolaire('${e12a}')`)), x1 = v.evenements.find(x => x.id === P15.c1a), x2 = v.evenements.find(x => x.id === P15.c2a);
   const lu = await as('par1', `select count(*)::int n from justifications_familles`);
   return !lp.ok && !lpar.ok && !tp.ok && d1 && d2 && d1.auteur && !sansRaison.ok && val(refus) === 1 && val(acc) === 1 && pr.justifiee === true && pr.motif === 'Maladie de l\'élève' && pr.justifie_par === U.vs2
-    && m5 === 'Autre motif : Convocation au tribunal' && !annule.ok
+    && m5 === 'Autre motif' && !annule.ok
     && x1.etat === 'justifiee' && x1.demande.statut === 'acceptee' && x2.etat === 'a_justifier' && x2.demande.statut === 'refusee' && x2.demande.reponse === 'Certificat demandé' && lu.res.rows[0].n === 0
     || JSON.stringify([lp.ok, lpar.ok, tp.ok, liste, sansRaison.ok, val(refus), val(acc), pr, x1, x2, lu.res?.rows, m5, annule.ok]); });
 
@@ -2717,11 +2725,12 @@ await test('étape 15 — une absence réglée ailleurs clôt la demande en atte
   const s3 = j.find(x => x.presence_id === P15.c3a).statut, s2 = j.find(x => x.presence_id === P15.c2a).statut;
   return vs.ok && s3 === 'annulee' && s2 === 'acceptee' || JSON.stringify([vs.err, j]); });
 
+const versionCarnet = async id => (await un(`select updated_at::text v from carnet_messages where id = '${id}'`)).v;
 await test('étape 15 — carnet : seulement les messages « pour la famille » de son enfant ; « vu » par le parent, une fois, jamais par l’aperçu ni directement', async () => {
   const c = val(await fam('par1', `famille_carnet('${e12a}')`)), objets = c.map(x => x.objet);
-  const apercu = await fam('dir', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a1')`), autre = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a3')`);
-  const interne = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a2')`);
-  const vu1 = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a1')`), vu2 = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a1')`);
+  const apercu = await fam('dir', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a1', '${await versionCarnet('00000000-0000-0000-0000-0000000015a1')}')`), autre = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a3', '${await versionCarnet('00000000-0000-0000-0000-0000000015a3')}')`);
+  const interne = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a2', '${await versionCarnet('00000000-0000-0000-0000-0000000015a2')}')`);
+  const vu1 = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a1', '${await versionCarnet('00000000-0000-0000-0000-0000000015a1')}')`), vu2 = await fam('par1', `famille_carnet_vu('00000000-0000-0000-0000-0000000015a1', '${await versionCarnet('00000000-0000-0000-0000-0000000015a1')}')`);
   const triche = await as('vs2', `update carnet_messages set lu_famille_a = null where id = '00000000-0000-0000-0000-0000000015a1'`);
   const reste = await un(`select lu_famille_a is not null v, lu_famille_par from carnet_messages where id = '00000000-0000-0000-0000-0000000015a1'`);
   const modif = await as('vs2', `update carnet_messages set texte = 'Autre texte' where id = '00000000-0000-0000-0000-0000000015a1'`);
@@ -2769,12 +2778,213 @@ await test('étape 15 — perte de l’accès : compte désactivé (par la vie s
 await test('étape 15 — tables et fonctions : RLS, rien pour les visiteurs, fonctions internes fermées', async () => {
   const k = await un(`select relrowsecurity r from pg_class where relname = 'justifications_familles'`);
   const anon = []; for (const f of [`mes_enfants()`, `famille_edt('${e12a}', '2026-11-16', '2026-11-20')`, `famille_notes('${e12a}')`, `famille_vie_scolaire('${e12a}')`, `famille_carnet('${e12a}')`,
-    `famille_bulletins('${e12a}')`, `famille_accueil('${e12a}')`, `justifications_en_attente()`, `infos_invitation_parent('${S14.r1}')`]) anon.push((await fam('anon', f)).ok);
+    `famille_bulletins('${e12a}')`, `famille_accueil('${e12a}')`, `justifications_en_attente()`, `infos_invitation_parent('${S14.r1}', 'Karim@exemple.test')`]) anon.push((await fam('anon', f)).ok);
   const internes = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in
     ('param_bool','motifs_familles','est_parent_de','famille_lecture','famille_ecriture','presence_clot_demande','bulletin_publie_pour','compte_parent_seul','bilan_competences_brut','parent_autorise')
     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`);
   const lect = await as('anon', `select * from justifications_familles`);
   return k.r && anon.every(x => !x) && internes.rows.length === 0 && (!lect.ok || lect.res.rows.length === 0) || JSON.stringify([k, anon, internes.rows, lect.ok]); });
+
+// ---------- 0038 : audit de sécurité complet (un test par famille de corrections) ----------
+const A38 = {};
+A38.cl6 = (await un(`select id from classes where nom = '6e A'`)).id;
+A38.autre = (await un(`select id from eleves where classe_id = '${A38.cl6}' and deleted_at is null order by nom limit 1`)).id;   // élève d'une classe que « prof2 » ne suit pas
+await db.exec(`update classes set prof_principal_id = null where id = '${A38.cl6}'; delete from enseignements where classe_id = '${A38.cl6}' and professeur_id in ('${U.prof}', '${U.prof2}');
+  insert into punitions(eleve_id, type, motif) values ('${A38.autre}', 'Devoir 0038', 'Bavardage'); insert into observations(eleve_id, texte) values ('${A38.autre}', 'Observation 0038')`);
+
+await test('0038 — double authentification activée : la session au seul mot de passe ne donne plus rien (professeur, parent)', async () => {
+  const avant = await nbLignes('prof2', 'select 1 from parametres');
+  await db.exec(`insert into auth.mfa_factors(id, user_id, status) values ('00000000-0000-0000-0000-000000380001', '${U.prof2}', 'verified'), ('00000000-0000-0000-0000-000000380002', '${U.par1}', 'verified'), ('00000000-0000-0000-0000-000000380003', '${U.prof}', 'unverified');
+    update parametres set valeur = 'true' where cle = 'familles_ouvert'`);
+  const lignes = async (u, aal) => { const r = await as(u, 'select 1 from parametres', aal); return r.ok ? r.res.rows.length : 0; };
+  const p1 = await lignes('prof2', 'aal1'), p2 = await lignes('prof2', 'aal2'), nonValide = await lignes('prof', 'aal1');
+  const f1 = await as('par1', `select famille_carnet('${e12a}')`, 'aal1'), f2 = await as('par1', `select famille_carnet('${e12a}')`, 'aal2');
+  await db.exec(`delete from auth.mfa_factors where id::text like '%38000_'; update parametres set valeur = 'false' where cle = 'familles_ouvert'`);
+  return avant > 0 && p1 === 0 && p2 === avant && nonValide > 0 && !f1.ok && f2.ok || JSON.stringify([avant, p1, p2, nonValide, f1.ok, f2.err]); });
+
+await test('0038 — un professeur ne lit la vie scolaire que de ses classes (punitions, observations, présences, cumuls, alertes) ; la vie scolaire lit tout', async () => {
+  const q = { pu: `select 1 from punitions where type = 'Devoir 0038'`, ob: `select 1 from observations where texte = 'Observation 0038'`, pr: `select 1 from presences where eleve_id = '${A38.autre}'`,
+    cu: `select 1 from cumul_punitions('2020-01-01', '2099-01-01') where eleve_id = '${A38.autre}'`, re: `select 1 from recap_punitions('2020-01-01', '2099-01-01') where type = 'Devoir 0038'` };
+  await db.exec(`insert into cours(id, enseignement_id, debut, fin) select '00000000-0000-0000-0000-000000380010', id, '2026-11-20 08:00+01', '2026-11-20 08:55+01' from enseignements where classe_id = '${A38.cl6}' limit 1;
+    insert into presences(cours_id, eleve_id, statut) select '00000000-0000-0000-0000-000000380010', '${A38.autre}', 'absent' where exists (select 1 from cours where id = '00000000-0000-0000-0000-000000380010')`);
+  const r = {}; for (const u of ['prof2', 'vs2']) { r[u] = {}; for (const k in q) r[u][k] = await nbLignes(u, q[k]); }
+  const sien = await nbLignes('prof2', `select 1 from presences where eleve_id = '${e12a}'`), anon = await nbLignes('anon', q.pu);
+  return Object.values(r.prof2).every(n => n === 0) && r.vs2.pu === 1 && r.vs2.ob === 1 && r.vs2.cu === 1 && r.vs2.re === 1 && sien > 0 && anon <= 0 || JSON.stringify([r, sien, anon]); });
+
+await test('0038 — INE : illisible dans la table, rendu seulement à la vie scolaire et à la direction ; l’import le contrôle toujours', async () => {
+  const t = []; for (const u of ['prof', 'vs2', 'dir', 'eleve']) t.push((await as(u, `select ine from eleves`)).ok);
+  const prof = await as('prof', `select * from ine_des_eleves()`), vs = await as('vs2', `select * from ine_des_eleves()`), par = await as('par1', `select * from ine_des_eleves()`);
+  const ine = vs.res.rows[0].ine, imp = await as('dir', `select controler_import_eleves('[{"nom":"Double","prenom":"Ine","naissance":"2014-01-01","ine":"${ine}","classe":"6e A"}]') r`), impProf = await as('prof', `select controler_import_eleves('[]')`);
+  return t.every(x => !x) && !prof.ok && !par.ok && vs.ok && vs.res.rows.length > 0 && imp.res.rows[0].r.ok === false && /INE déjà/.test(JSON.stringify(imp.res.rows[0].r)) && !impProf.ok || JSON.stringify([t, prof.ok, vs.err, imp.err || imp.res.rows[0].r]); });
+
+await test('0038 — compte élève désactivé, sans rôle élève ou élève parti : plus aucune lecture', async () => {
+  const lit = async () => [await nbLignes('eleve', 'select id from eleves'), await nbLignes('eleve', 'select 1 from presences'), (await as('eleve', `select cahier_eleve('${e12a}', '2026-11-01', '2026-11-30')`)).ok];
+  const ok = await lit(); await db.exec(`update profils set actif = false where id = '${U.eleve}'`); const inactif = await lit(); await db.exec(`update profils set actif = true where id = '${U.eleve}'; delete from user_roles where user_id = '${U.eleve}'`);
+  const sansRole = await lit(); await db.exec(`insert into user_roles(user_id, role) values ('${U.eleve}', 'eleve'); update eleves set deleted_at = now() where id = '${e12a}'`); const parti = await lit(); await db.exec(`update eleves set deleted_at = null where id = '${e12a}'`);
+  const long = await as('eleve', `select cahier_eleve('${e12a}', '2026-09-01', '2027-06-30')`), rien = x => x[0] <= 0 && x[1] <= 0 && x[2] === false;
+  return ok[0] === 1 && ok[1] > 0 && ok[2] && rien(inactif) && rien(sansRole) && rien(parti) && !long.ok && /62 jours/.test(long.err) || JSON.stringify([ok, inactif, sansRole, parti, long.err]); });
+
+await test('0038 — sanctions et punitions : décision respectée (direction, vie scolaire) ; une punition changée en retenue redevient une demande', async () => {
+  const sa = (await as('dir', `insert into punitions(eleve_id, nature, type, motif) values ('${e12a}', 'sanction', 'Avertissement', 'Faits 0038') returning id`)).res.rows[0].id;
+  const s = []; for (const c of [`motif = 'Autre'`, `statut = 'annulee'`, `nature = 'punition'`, `type = 'Blâme'`]) s.push((await as('vs2', `update punitions set ${c} where id = '${sa}'`)).ok);
+  const suivi = await as('vs2', `update punitions set statut = 'faite' where id = '${sa}'`), dirAnn = await as('dir', `update punitions set statut = 'annulee' where id = '${sa}'`), retab = await as('vs2', `update punitions set statut = 'a_faire' where id = '${sa}'`);
+  const pu = (await as('prof2', `insert into punitions(eleve_id, type, motif) values ('${e12a}', 'Devoir', 'Oubli 0038') returning id`)).res.rows[0].id;
+  await as('prof2', `update punitions set type = 'Retenue', duree_heures = 1, statut = 'a_faire' where id = '${pu}'`); const st = (await un(`select statut from punitions where id = '${pu}'`)).statut;
+  await as('vs2', `update punitions set statut = 'a_faire' where id = '${pu}'`); const plus = await as('prof2', `update punitions set duree_heures = 4 where id = '${pu}'`);
+  const pv = (await as('prof2', `insert into punitions(eleve_id, type, motif) values ('${e12a}', 'Devoir', 'Oubli 0038 bis') returning id`)).res.rows[0].id;
+  await as('vs2', `update punitions set statut = 'annulee' where id = '${pv}'`); const revient = await as('prof2', `update punitions set statut = 'a_faire' where id = '${pv}'`);
+  await db.exec(`delete from punitions where motif like '%0038%' or type = 'Avertissement'`);
+  return s.every(x => !x) && suivi.ok && dirAnn.ok && !retab.ok && st === 'demandee' && !plus.ok && !revient.ok || JSON.stringify([s, suivi.err, dirAnn.err, retab.ok, st, plus.ok, revient.ok]); });
+
+await test('0038 — appel validé : ni ajout ni suppression directe, même par la vie scolaire ; motif figé ; correction tracée possible', async () => {
+  const c = '00000000-0000-0000-0000-000000380020';
+  await db.exec(`insert into cours(id, enseignement_id, debut, fin) values ('${c}', '${ensMath}', '2026-12-10 08:00+01', '2026-12-10 08:55+01'); insert into presences(cours_id, eleve_id, statut, motif) values ('${c}', '${e12a}', 'absent', 'Grippe'); insert into appels(cours_id, valide_a) values ('${c}', now())`);
+  const p = (await un(`select id from presences where cours_id = '${c}'`)).id;
+  const del = await as('vs2', `delete from presences where id = '${p}'`), ins = await as('vs2', `insert into presences(cours_id, eleve_id, statut) values ('${c}', '${e12b}', 'absent')`);
+  await as('vs2', `update presences set motif = 'Changé' where id = '${p}'`); const motif = (await un(`select motif from presences where id = '${p}'`)).motif;
+  const corr = await as('vs2', `select corriger_presence('${p}', 'retard', 'Arrivé à 8 h 10')`);
+  await db.exec(`delete from corrections_presence where presence_id = '${p}'; delete from cours where id = '${c}'`);
+  return !del.ok && !ins.ok && motif === 'Grippe' && corr.ok && (await db.query(`select 1 from presences where id = '${p}'`)).rows.length === 0 || JSON.stringify([del.ok, ins.ok, motif, corr.err]); });
+
+await test('0038 — bulletin validé : pas d’évaluation ajoutée ou déplacée dedans, bilan de compétences et appel figés, cours non déplaçable ; la direction peut', async () => {
+  const c = '00000000-0000-0000-0000-000000380021', comp = (await un(`select id from competences where cycle = 4 and actif limit 1`)).id;
+  await db.exec(`delete from bilans_competences where eleve_id = '${e12a}' and competence_id = '${comp}'; insert into bilans_competences(eleve_id, competence_id, periode_id, niveau) values ('${e12a}', '${comp}', '${T1}', 3);
+    insert into cours(id, enseignement_id, debut, fin) values ('${c}', '${ensEps}', '2026-12-07 08:00+01', '2026-12-07 08:55+01')`);
+  const evT2 = (await as('prof', `insert into evaluations(enseignement_id, titre, date_eval) values ('${ensEps}', 'T2 0038', '2027-01-12') returning id`)).res.rows[0].id;
+  await db.exec(`insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl5}', '${T1}', 'valide') on conflict (classe_id, periode_id) do update set statut = 'valide'`);
+  const r = { ajout: await as('prof', `insert into evaluations(enseignement_id, titre, date_eval) values ('${ensEps}', 'T1 0038', '2026-11-10')`), deplace: await as('prof', `update evaluations set date_eval = '2026-11-10' where id = '${evT2}'`),
+    bilan: await as('prof2', `update bilans_competences set niveau = 1 where eleve_id = '${e12a}' and competence_id = '${comp}'`), bilanSup: await as('prof2', `delete from bilans_competences where eleve_id = '${e12a}' and competence_id = '${comp}'`),
+    appel: await as('prof', `select ouvrir_appel('${c}')`), report: await as('prof', `select reporter_cours('${c}', '2027-01-11 08:00+01')`) };
+  const dir = await as('dir', `insert into evaluations(enseignement_id, titre, date_eval) values ('${ensEps}', 'T1 0038', '2026-11-10')`), dirB = await as('dir', `update bilans_competences set niveau = 2 where eleve_id = '${e12a}' and competence_id = '${comp}'`);
+  await db.exec(`delete from bulletins_periode where classe_id = '${cl5}' and periode_id = '${T1}'`);
+  const vacances = await as('prof', `select reporter_cours('${c}', '2026-12-30 08:00+01')`), normal = await as('prof', `select reporter_cours('${c}', '2027-01-12 17:30+01')`);
+  await db.exec(`delete from evaluations where titre like '%0038'; delete from cours where id = '${c}'; delete from bilans_competences where eleve_id = '${e12a}' and competence_id = '${comp}'`);
+  return Object.values(r).every(x => !x.ok) && dir.ok && dirB.ok && !vacances.ok && normal.ok || JSON.stringify([Object.fromEntries(Object.entries(r).map(([k, x]) => [k, x.ok])), dir.err, dirB.err, vacances.ok, normal.err]); });
+
+await test('0038 — appréciation générale d’un élève qui change de classe : toujours figée si l’ancien bulletin est validé, et non montrée si l’ancien n’est pas publié', async () => {
+  await db.exec(`delete from appreciations_generales where eleve_id = '${e12a}'`); const ecrit = await as('prof2', `select saisir_appreciation_generale('${e12a}', '${T1}', 'Écrite en 5e A')`);
+  await db.exec(`update classes set prof_principal_id = '${U.prof2}' where id = '${cl4}'; insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl5}', '${T1}', 'valide'), ('${cl4}', '${T1}', 'ouvert'); update eleves set classe_id = '${cl4}' where id = '${e12a}'`);
+  const change = await as('prof2', `select saisir_appreciation_generale('${e12a}', '${T1}', 'Réécrite en 4e B')`), efface = await as('prof2', `select saisir_appreciation_generale('${e12a}', '${T1}', '')`);
+  await db.exec(`update bulletins_periode set statut = 'publie' where classe_id = '${cl4}'; update parametres set valeur = 'true' where cle in ('familles_ouvert', 'bulletin_publie_familles')`);
+  const lu = val(await as('par1', `select famille_bulletin('${e12a}', '${T1}') r`)), g1 = lu && lu.eleves[0].generale; await db.exec(`update bulletins_periode set statut = 'publie' where classe_id = '${cl5}'`);
+  const lu2 = val(await as('par1', `select famille_bulletin('${e12a}', '${T1}') r`)), g2 = lu2 && lu2.eleves[0].generale;
+  await db.exec(`update parametres set valeur = 'false' where cle in ('familles_ouvert', 'bulletin_publie_familles'); delete from bulletins_periode where classe_id in ('${cl4}', '${cl5}'); update eleves set classe_id = '${cl5}' where id = '${e12a}'; delete from appreciations_generales where eleve_id = '${e12a}'`);
+  return ecrit.ok && !change.ok && !efface.ok && lu && g1 === null && g2 === 'Écrite en 5e A' || JSON.stringify([ecrit.err, change.ok, efface.ok, !!lu, g1, g2]); });
+
+await test('0038 — incidents : l’auteur corrige son récit, la vie scolaire décide des suites et de la clôture, puis plus rien ne change', async () => {
+  const i = (await as('prof', `insert into incidents(description, statut, suites) values ('Incident 0038', 'traite', 'Aucune') returning id, statut, suites`)).res.rows[0];
+  await as('prof', `insert into incident_eleves(incident_id, eleve_id) values ('${i.id}', '${e12a}')`);
+  const recit = await as('prof', `update incidents set description = 'Incident 0038 précisé' where id = '${i.id}'`), clore = await as('prof', `update incidents set statut = 'traite' where id = '${i.id}'`), suites = await as('prof', `update incidents set suites = 'X' where id = '${i.id}'`);
+  const vs = await as('vs2', `update incidents set statut = 'traite', suites = 'Famille reçue' where id = '${i.id}'`), apres = await as('prof', `update incidents set description = 'Autre' where id = '${i.id}'`), el = await as('prof', `delete from incident_eleves where incident_id = '${i.id}'`);
+  await db.exec(`delete from incidents where id = '${i.id}'`);
+  return i.statut === 'ouvert' && i.suites === null && recit.ok && !clore.ok && !suites.ok && vs.ok && !apres.ok && !el.ok || JSON.stringify([i, recit.err, clore.ok, suites.ok, vs.err, apres.ok, el.ok]); });
+
+await test('0038 — carnet : un assistant ne réécrit pas le message d’un autre ; la famille confirme la version affichée', async () => {
+  const m = (await as('prof2', `insert into carnet_messages(eleve_id, objet, texte) values ('${e12a}', 'Objet 0038', 'Texte') returning id`)).res.rows[0].id;
+  await db.exec(`update parametres set valeur = 'true' where cle = 'familles_ouvert'`); const vue = val(await fam('par1', `famille_carnet('${e12a}')`)).find(x => x.id === m).version;
+  const aed = await as('vs2', `update carnet_messages set texte = 'Réécrit' where id = '${m}'`); await as('prof2', `update carnet_messages set texte = 'Texte corrigé' where id = '${m}'`);
+  const ancien = await fam('par1', `famille_carnet_vu('${m}', '${vue}')`), v2 = val(await fam('par1', `famille_carnet('${e12a}')`)).find(x => x.id === m).version, bon = await fam('par1', `famille_carnet_vu('${m}', '${v2}')`);
+  await db.exec(`update parametres set valeur = 'false' where cle = 'familles_ouvert'; delete from carnet_messages where id = '${m}'`);
+  return !aed.ok && !ancien.ok && /modifié/.test(ancien.err) && val(bon) === true || JSON.stringify([aed.ok, ancien.err, bon.err]); });
+
+await test('0038 — accès parents : un assistant ne relie pas un parent à un autre élève et ne rend pas l’autorité ; adresse vérifiée ; adresse corrigée = ancien compte coupé', async () => {
+  const lie = await as('vs2', `select lier_responsable('${A38.autre}', '${S14.r1}', 'pere')`), aut = await as('vs2', `update eleve_responsables set autorite_parentale = false where responsable_id = '${S14.r1}'`), urg = await as('vs2', `update eleve_responsables set contact_urgence = not contact_urgence where responsable_id = '${S14.r1}' returning id`);
+  const meme = await as('vs2', `select lier_responsable('${e12a}', '${S14.r1}', 'pere', true, true, true)`);   // lien existant : le contact d'urgence reste modifiable
+  const cpe = await as('cpe', `select lier_responsable('${A38.autre}', '${S14.r1}', 'pere')`); await db.exec(`delete from eleve_responsables where eleve_id = '${A38.autre}'`);
+  const adr = await as('cpe', `select infos_invitation_parent('${F15.r4}', 'autre@exemple.test')`), aedMail = await as('vs2', `update responsables_legaux set email = 'pirate@exemple.test' where id = '${F15.r3}'`);
+  const mail = await as('cpe', `update responsables_legaux set email = 'corrigee@exemple.test' where id = '${F15.r3}'`), ap = await un(`select r.profil_id, (select actif from profils where id = '${U.par3}') actif from responsables_legaux r where id = '${F15.r3}'`);
+  await db.exec(`update responsables_legaux set email = 'nadia@exemple.test', profil_id = '${U.par3}' where id = '${F15.r3}'; update profils set actif = true where id = '${U.par3}'`);
+  return !lie.ok && !aut.ok && urg.ok && urg.res.rows.length > 0 && meme.ok && cpe.ok && !adr.ok && !aedMail.ok && mail.ok && ap.profil_id === null && ap.actif === false || JSON.stringify([lie.ok, aut.ok, urg.err, meme.err, cpe.err, adr.ok, aedMail.ok, mail.err, ap]); });
+
+await test('0038 — justifications : le refus du CPE tient devant un assistant ; la demande d’un parent sans accès ne bloque pas l’autre', async () => {
+  const c = '00000000-0000-0000-0000-000000380030'; await db.exec(`insert into cours(id, enseignement_id, debut, fin) values ('${c}', '${ensMath}', '2026-12-03 14:00+01', '2026-12-03 14:55+01'); insert into presences(cours_id, eleve_id, statut) values ('${c}', '${e12a}', 'absent'); insert into appels(cours_id, valide_a) values ('${c}', now());
+    update parametres set valeur = 'true' where cle = 'familles_ouvert'`); const p = (await un(`select id from presences where cours_id = '${c}'`)).id;
+  await db.exec(`insert into justifications_familles(eleve_id, presence_id, auteur_id, motif) values ('${e12a}', '${p}', '${U.par3}', 'Maladie de l''élève')`);   // par3 n'a pas (ou plus) autorité sur cet élève
+  const dem = await fam('par1', `demander_justification('${e12a}', array['${p}']::uuid[], 'Maladie de l''élève')`);
+  const non = await as('cpe', `select justifier_absences(array['${p}']::uuid[], false, 'Non recevable', false)`), aed = await as('vs2', `select justifier_absences(array['${p}']::uuid[], true, 'Maladie', false)`), cpe = await as('cpe', `select justifier_absences(array['${p}']::uuid[], true, 'Maladie', true)`);
+  await db.exec(`update parametres set valeur = 'false' where cle = 'familles_ouvert'; delete from justifications_familles where presence_id = '${p}'; delete from cours where id = '${c}'`);
+  return val(dem) === 1 && non.ok && !aed.ok && /CPE/.test(aed.err) && cpe.ok || JSON.stringify([dem.err, val(dem), non.err, aed.ok, cpe.err]); });
+
+await test('0038 — remplacement : seulement un professeur ; un assistant ne se donne pas le cahier de textes', async () => {
+  const c = '00000000-0000-0000-0000-000000380031'; await db.exec(`insert into cours(id, enseignement_id, debut, fin) values ('${c}', '${ensMath}', '2026-12-04 14:00+01', '2026-12-04 14:55+01')`);
+  const soi = await as('vs2', `select remplacer_cours('${c}', '${U.vs2}')`), prof = await as('vs2', `select remplacer_cours('${c}', '${U.prof}')`), cahier = await as('prof', `select ecrire_cahier('${c}', 'Fait', null)`);
+  await db.exec(`update cours set remplacant_id = '${U.vs2}' where id = '${c}'`); const force = await as('vs2', `select ecrire_cahier('${c}', 'Effacé', null)`);
+  await db.exec(`delete from cahier_textes where cours_id = '${c}'; delete from cours where id = '${c}'`);
+  return !soi.ok && prof.ok && cahier.ok && !force.ok || JSON.stringify([soi.ok, prof.err, cahier.err, force.ok]); });
+
+await test('0038 — emploi du temps et progressions : motif d’indisponibilité, vrai auteur, remarque de la direction, séquence validée retirée', async () => {
+  const reg = await as('prof', `insert into edt_regles(cible_type, cible_id, jour, motif, created_by) values ('professeur', '${U.prof}', 3, 'Raison médicale 0038', '${U.dir}') returning id, created_by`), id = reg.res?.rows?.[0]?.id;
+  const motif = async u => (val(await as(u, `select edt_donnees() r`)) || { regles: [] }).regles.find(x => x.id === id)?.motif, m = [await motif('prof'), await motif('prof2'), await motif('vs2')], table = await nbLignes('prof2', `select 1 from edt_regles where id = '${id}'`);
+  await db.exec(`delete from edt_regles where id = '${id}'; alter table sequences disable trigger user; insert into sequences(enseignement_id, titre, statut, commentaire_direction) values ('${ensEps}', 'S1 0038', 'validee', 'Remarque'), ('${ensEps}', 'S2 0038', 'validee', 'Remarque'); alter table sequences enable trigger user`);
+  const rem = async u => val(await as(u, `select donnees_pedagogie('${ensEps}') r`)).sequences.find(x => x.titre === 'S1 0038').commentaire_direction, r = [await rem('prof'), await rem('prof2') ?? null, await rem('dir')], col = await as('prof2', `select commentaire_direction from sequences`);
+  await as('prof', `delete from sequences where titre = 'S2 0038'`); const reste = (await un(`select statut from sequences where titre = 'S1 0038'`)).statut; await db.exec(`delete from sequences where titre like '%0038'`);
+  return reg.ok && reg.res.rows[0].created_by === U.prof && m[0] === 'Raison médicale 0038' && m[1] === null && m[2] === m[0] && table === 0 && r[0] === 'Remarque' && r[1] === null && r[2] === 'Remarque' && !col.ok && reste === 'brouillon'
+    || JSON.stringify([reg.err, reg.res?.rows, m, table, r, col.ok, reste]); });
+
+await test('0038 — dossier : élève parti, classe d’une année close ou rôle professeur retiré → le professeur principal ne lit plus ; année passée non effaçable', async () => {
+  const f = async () => [val(await as('prof2', `select peut_dossier_eleve('${e12a}') r`)), val(await as('prof2', `select peut_engagement('${e12a}') r`)), val(await as('prof2', `select voit_anciens_bulletins('${e12a}') r`))];
+  const avant = await f(); await db.exec(`update eleves set deleted_at = now() where id = '${e12a}'`); const parti = await f(); await db.exec(`update eleves set deleted_at = null where id = '${e12a}'`);
+  const roles = (await db.query(`select role::text from user_roles where user_id = '${U.prof2}'`)).rows.map(x => x.role); await db.exec(`delete from user_roles where user_id = '${U.prof2}'; insert into user_roles(user_id, role) values ('${U.prof2}', 'vie_scolaire')`);
+  const autreRole = [val(await as('prof2', `select peut_dossier_eleve('${e12a}') r`)), val(await as('prof2', `select peut_dossier_classe('${cl5}') r`))]; await db.exec(`delete from user_roles where user_id = '${U.prof2}'; ${roles.map(r => `insert into user_roles(user_id, role) values ('${U.prof2}', '${r}');`).join('')}`);
+  await db.exec(`insert into annees_scolaires(id, libelle, debut, fin, active) values ('00000000-0000-0000-0000-000000380040', '2021-2022', '2021-09-01', '2022-07-04', false)`);
+  await as('dir', `insert into pix_resultats(eleve_id, annee_id, type, date_passage, score) values ('${e12a}', '00000000-0000-0000-0000-000000380040', 'certification', '2022-05-05', 300)`);
+  const sup = await as('prof2', `delete from pix_resultats where annee_id = '00000000-0000-0000-0000-000000380040'`), dir = await as('dir', `delete from pix_resultats where annee_id = '00000000-0000-0000-0000-000000380040' returning id`); await db.exec(`delete from annees_scolaires where libelle = '2021-2022'`);
+  return avant.every(Boolean) && parti.every(x => x === false) && autreRole.every(x => x === false) && !sup.ok && dir.ok && dir.res.rows.length === 1 || JSON.stringify([avant, parti, autreRole, sup.ok, dir.err]); });
+
+await test('0038 — bilan de cycle : effacer la synthèse du cycle 4 garde celle du cycle 3 ; phrases de départ, photos et fichiers contrôlés ; remarques du conseil privées', async () => {
+  const c3 = (await un(`select id from classes where niveau = '3e' limit 1`)) || (await un(`insert into classes(annee_id, niveau, nom) select id, '3e', '3e 0038' from annees_scolaires where active returning id`));
+  await db.exec(`update classes set prof_principal_id = '${U.prof2}' where id = '${c3.id}'; update eleves set classe_id = '${c3.id}' where id = '${e12b}'; alter table syntheses_cycle disable trigger user; delete from syntheses_cycle where eleve_id = '${e12b}'; insert into syntheses_cycle(eleve_id, cycle, texte) values ('${e12b}', 3, 'Fin de 6e'), ('${e12b}', 4, 'Fin de 3e'); alter table syntheses_cycle enable trigger user`);
+  const eff = await as('prof2', `select saisir_bilan_cycle('${e12b}', '[]', '')`), reste = (await db.query(`select cycle from syntheses_cycle where eleve_id = '${e12b}'`)).rows.map(x => x.cycle), direct = await as('prof2', `delete from syntheses_cycle where eleve_id = '${e12b}'`);
+  await db.exec(`delete from syntheses_cycle where eleve_id = '${e12b}'; update eleves set classe_id = '${cl5}' where id = '${e12b}'`);
+  const ph = (await un(`select id from banque_phrases where created_by is null limit 1`)).id; await as('prof', `update banque_phrases set created_by = '${U.prof}', partage = false where id = '${ph}'`); const phr = await un(`select created_by, partage from banque_phrases where id = '${ph}'`);
+  const photo = await as('dir', `insert into photos_eleves(eleve_id, image) values ('${A38.autre}', 'data:image/png;base64,AAAA" onerror="alert(1)')`);
+  const fi = (await as('prof', `insert into fiches(enseignement_id, titre) values ('${ensEps}', 'Fiche 0038') returning id`)).res.rows[0].id, fic = n => as('prof', `insert into fiches_fichiers(fiche_id, nom, type_mime, taille, contenu) values ('${fi}', '${n}', 'application/pdf', 4, 'JVBERi0x')`);
+  const mauvais = await fic('cours.html'), sansExt = await fic('cours'), bon = await fic('Cours 1.PDF'); await db.exec(`delete from fiches where id = '${fi}'`);
+  await db.exec(`update parametres set valeur = 'true' where cle = 'notes_visibles_tout_personnel'`); const conseil = await nbLignes('prof', 'select 1 from conseil_eleves'), conseilPP = await nbLignes('dir', 'select 1 from conseil_eleves'); await db.exec(`update parametres set valeur = 'false' where cle = 'notes_visibles_tout_personnel'`);
+  return eff.ok && reste.length === 1 && reste[0] === 3 && !direct.ok && phr.created_by === null && phr.partage === true && !photo.ok && !mauvais.ok && !sansExt.ok && bon.ok && conseil <= 0 && conseilPP > 0
+    || JSON.stringify([eff.err, reste, direct.ok, phr, photo.ok, mauvais.ok, sansExt.ok, bon.err, conseil, conseilPP]); });
+
+await test('0038 — fiche retirée du partage : les élèves d’un collègue n’en lisent plus les fichiers', async () => {
+  const c = '00000000-0000-0000-0000-000000380050', fi = (await as('prof', `insert into fiches(enseignement_id, titre, partagee) values ('${ensEps}', 'Fiche partagée 0038', true) returning id`)).res.rows[0].id;
+  await as('prof', `insert into fiches_fichiers(fiche_id, nom, type_mime, taille, contenu, pour_eleves) values ('${fi}', 'sujet.pdf', 'application/pdf', 4, 'JVBERi0x', true)`);
+  await db.exec(`insert into cours(id, enseignement_id, debut, fin) values ('${c}', '${ensMath}', '2026-12-02 14:00+01', '2026-12-02 14:55+01')`); const lien = await as('prof2', `select ecrire_cahier('${c}', 'Voir la fiche', null, null, '${fi}')`);
+  const lit = async () => [await nbLignes('eleve', `select 1 from fiches_fichiers where fiche_id = '${fi}'`), (val(await as('eleve', `select cahier_eleve('${e12a}', '2026-12-02', '2026-12-02') r`)) || []).find(x => x.cours_id === c)?.fichiers.length];
+  const avant = await lit(); await as('prof', `update fiches set partagee = false where id = '${fi}'`); const apres = await lit();
+  await db.exec(`delete from cahier_textes where cours_id = '${c}'; delete from cours where id = '${c}'; delete from fiches where id = '${fi}'`);
+  return lien.ok && avant[0] === 1 && avant[1] === 1 && apres[0] <= 0 && apres[1] === 0 || JSON.stringify([lien.err, avant, apres]); });
+
+await test('0038 — relecture : bulletin validé avant la fin du trimestre → l’appel du jour et de demain reste possible, un vieil appel se relit', async () => {
+  const j = '00000000-0000-0000-0000-000000380061', v = '00000000-0000-0000-0000-000000380062';
+  await db.exec(`insert into cours(id, enseignement_id, debut, fin) values ('${j}', '${ensEps}', '2026-12-10 13:30+01', '2026-12-10 14:25+01'), ('${v}', '${ensEps}', '2026-12-08 13:30+01', '2026-12-08 14:25+01')`);
+  await as('prof', `select ouvrir_appel('${v}')`); await db.exec(`insert into bulletins_periode(classe_id, periode_id, statut, valide_le) values ('${cl5}', '${T1}', 'valide', '2026-12-09 18:00+01')`);
+  const a = await as('prof', `select ouvrir_appel('${j}')`), b = await as('prof', `update presences set statut = 'absent' where cours_id = '${j}' and eleve_id = '${e12a}' returning id`), relu = await as('prof', `select ouvrir_appel('${v}')`), vieux = await as('prof', `update presences set statut = 'absent' where cours_id = '${v}' and eleve_id = '${e12a}'`);
+  const rep = await as('prof', `select reporter_cours('${j}', '2026-12-11 17:30+01')`);
+  await db.exec(`delete from bulletins_periode where classe_id = '${cl5}' and periode_id = '${T1}'; delete from cours where id in ('${j}', '${v}')`);
+  return a.ok && b.ok && b.res.rows.length === 1 && relu.ok && !vieux.ok && rep.ok || JSON.stringify([a.err, b.err, relu.err, vieux.ok, rep.err]); });
+
+await test('0038 — relecture : élèves confirmés par le CPE ; accès rattaché si l’adresse revient ; absence prévue sans effet sur un refus du CPE ; compétences figées ; suivi du cahier', async () => {
+  const mail = await mailDe(F15.r3), cEps = (await un(`select id from cours where enseignement_id = '${ensEps}' limit 1`)).id;
+  await db.exec(`update auth.users set email = '${mail}' where id = '${U.par3}'`);
+  await as('cpe', `update responsables_legaux set email = 'faute@exemple.test' where id = '${F15.r3}'`); await as('cpe', `update responsables_legaux set email = '${mail}' where id = '${F15.r3}'`);
+  const incomplet = await as('cpe', `select rattacher_compte_parent('${F15.r3}', '${mail}', '{}') r`), aed = await as('vs2', `select rattacher_compte_parent('${F15.r3}', '${mail}', array['${e12a}','${e12b}']::uuid[]) r`), ra = await as('cpe', `select rattacher_compte_parent('${F15.r3}', '${mail}', array['${e12a}','${e12b}']::uuid[]) r`);
+  const etat = await un(`select r.profil_id, (select actif from profils where id = '${U.par3}') actif from responsables_legaux r where id = '${F15.r3}'`);
+  const c = '00000000-0000-0000-0000-000000380070'; await db.exec(`insert into cours(id, enseignement_id, debut, fin) values ('${c}', '${ensMath}', '2026-12-09 10:00+01', '2026-12-09 10:55+01'); insert into presences(cours_id, eleve_id, statut) values ('${c}', '${e12a}', 'absent')`);
+  const p = (await un(`select id from presences where cours_id = '${c}'`)).id; await as('cpe', `select justifier_absences(array['${p}']::uuid[], false, 'Non recevable', false)`); await as('vs2', `update presences set statut = 'present' where id = '${p}'`);
+  await as('vs2', `insert into absences_prevues(eleve_id, debut, fin, type, motif) select '${e12a}', '2026-12-09 09:00+01', '2026-12-09 12:00+01', type, 'Test 0038' from absences_prevues limit 1`); const jp = (await un(`select justifiee from presences where id = '${p}'`)).justifiee;
+  await db.exec(`delete from absences_prevues where motif = 'Test 0038'; delete from cours where id = '${c}'`);
+  const ev = (await as('prof', `insert into evaluations(enseignement_id, titre, date_eval) values ('${ensEps}', 'Comp 0038', '2026-11-12') returning id`)).res.rows[0].id, comp = (await un(`select id from competences where cycle = 4 and actif limit 1`)).id;
+  const avant = await as('prof', `insert into evaluation_competences(evaluation_id, competence_id) values ('${ev}', '${comp}')`), acq = await as('prof', `insert into acquisitions(evaluation_id, eleve_id, competence_id, niveau) values ('${ev}', '${e12a}', '${comp}', 4)`);
+  await db.exec(`insert into bulletins_periode(classe_id, periode_id, statut) values ('${cl5}', '${T1}', 'publie')`); const acq2 = await as('prof', `update acquisitions set niveau = 1 where evaluation_id = '${ev}'`), ote = await as('prof', `delete from evaluation_competences where evaluation_id = '${ev}'`);
+  await db.exec(`delete from bulletins_periode where classe_id = '${cl5}' and periode_id = '${T1}'; delete from evaluations where id = '${ev}'`);
+  await db.exec(`update eleves set deleted_at = now() where id = '${e12a}'`); const bilan = val(await as('prof2', `select peut_bilan('${e12a}') r`)); await db.exec(`update eleves set deleted_at = null where id = '${e12a}'`);
+  const etranger = await as('prof3', `select suivi_cahier_cours('${cEps}')`), sien = await as('prof', `select suivi_cahier_cours('${cEps}')`);
+  return !incomplet.ok && /liste des élèves/.test(incomplet.err) && !aed.ok && val(ra) === U.par3 && etat.profil_id === U.par3 && etat.actif === true && jp === false && avant.ok && acq.ok && !acq2.ok && !ote.ok && bilan === false && !etranger.ok && sien.ok
+    || JSON.stringify([incomplet.err, aed.ok, ra.err, val(ra), etat, jp, avant.err, acq.err, acq2.ok, ote.ok, bilan, etranger.ok, sien.err]); });
+
+await test('0038 — fonctions internes fermées à tous les comptes', async () => {
+  const r = await db.query(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('double_auth_respectee','cours_deplacable','cours_fige','est_pp_de_eleve','verrou_bulletin','couper_sessions','journaliser_compte','periode_figee','calcul_ens_fige','engagement_fige','cle_reference','arrondir_moyenne','edt_semaine_de')
+    and (has_function_privilege('anon', p.oid, 'execute') and p.proname not in ('x') or has_function_privilege('authenticated', p.oid, 'execute'))`);
+  return r.rows.length === 0 || JSON.stringify(r.rows); });
 
 console.log(`\n${n - fails}/${n} tests réussis`);
 process.exit(fails ? 1 : 0);

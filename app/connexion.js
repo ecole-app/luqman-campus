@@ -18,24 +18,43 @@
   ['f-accueil', 'f-edt', 'f-cahier', 'f-notes', 'f-vs', 'f-carnet', 'f-bulletins'].forEach(k => { ROLES_ONGLET[k] = [...ADMIN, 'parent']; });
   const LIB_ROLE = { gestionnaire: 'Gestionnaire', administrateur: 'Administrateur', direction: 'Direction', cpe: 'CPE', vie_scolaire: 'Assistant d’éducation (vie scolaire)',
     professeur: 'Professeur', professeur_principal: 'Professeur principal', eleve: 'Élève', parent: 'Parent' };
-  const FILES = ['lc_file', 'lc_file_notes', 'lc_file_appr'];
-  const A = { compte: null, minutes: 30, dernier: Date.now(), minuteur: null, comptes: null, invite: null, lien: null, bilan: null, roles: null, confirmerSortie: false };
+  const A = { compte: null, minutes: 30, dernier: Date.now(), minuteur: null, comptes: null, invite: null, lien: null, bilan: null, roles: null, confirmerSortie: false, uid: null, sortie: false };
   window.__LCAuth = A;
 
   const vue = html => { $('#nav').hidden = true; $('#vue').innerHTML = `<div class="acces">${html}</div>`; };
   const info = (t, m) => m ? `<div class="msg ${t}">${esc(m)}</div>` : '';
   const aRole = rs => !!A.compte && A.compte.roles.some(r => r === 'gestionnaire' || rs.includes(r));
-  const fichesEnAttente = () => FILES.reduce((n, k) => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return n + (Array.isArray(v) ? v.length : Object.keys(v || {}).length); } catch { return n; } }, 0);
+  const fichesEnAttente = () => LCStock.enAttente();
   const erreurFonction = async e => { try { const j = await e.context.json(); return j.erreur || e.message; } catch { return e.message || 'Erreur'; } };
 
   // ---------- Démarrage ----------
   async function demarrer() {
     let session = null;
     try { session = (await sb.auth.getSession()).data.session; } catch { session = null; }
+    A.uid = session ? session.user.id : null;
+    if (!session && !window.LC.modeTest) LCStock.ouvrir(null);   // plus de session (onglet fermé, session expirée) : les copies de données s'effacent
     if (LIEN_AUTH.erreur && !session) return ecranConnexion('err', 'Ce lien n\'est plus valable (il a peut-être expiré ou déjà servi). Demandez-en un nouveau à la direction.');
     if (!session) return window.LC.modeTest ? lancer() : ecranConnexion(new URLSearchParams(location.search).has('inactif') ? 'info' : null, 'Vous avez été déconnecté(e) après une période sans activité.');
+    // Absence trop longue avant ce chargement : on se déconnecte, sinon recharger la page annulerait la déconnexion automatique.
+    if (!LIEN_AUTH.type && surveillerInactivite(true)) return;
+    if (LIEN_AUTH.type) { noterActivite(true); surveillerInactivite(); }
+    if (LIEN_AUTH.attente) return ecranAutreCompte(session);
     if (LIEN_AUTH.type === 'invite' || LIEN_AUTH.type === 'recovery') return ecranMotDePasse(LIEN_AUTH.type);
     return apresConnexion();
+  }
+
+  // Lien reçu pour un autre compte que celui déjà ouvert ici : on demande avant de changer.
+  function ecranAutreCompte(session) {
+    vue(`<div class="carte"><h2>Changer de compte ?</h2><p>Vous êtes connecté(e) avec <strong>${esc(session.user.email || 'un autre compte')}</strong>. Ce lien ouvre ${LIEN_AUTH.email ? `le compte <strong>${esc(LIEN_AUTH.email)}</strong>` : 'un autre compte'}.</p>
+      <p class="doux">Ne continuez que si vous attendiez ce lien et s'il est bien pour vous.</p>
+      <div class="barre"><button class="b" id="c-rester">Rester sur mon compte</button><button class="b sec" id="c-changer">Ouvrir le lien</button></div></div>`);
+    $('#c-rester').onclick = () => { LIEN_AUTH.attente = null; apresConnexion(); };
+    $('#c-changer').onclick = async () => {
+      const lien = LIEN_AUTH.attente; clearInterval(A.minuteur); A.sortie = true;
+      try { await sb.auth.signOut({ scope: 'local' }); } catch { /* hors ligne */ }
+      LCStock.compte = A.uid; LCStock.vider(true);   // ses saisies non envoyées restent pour sa prochaine connexion
+      location.replace(APPLI + lien); location.reload();
+    };
   }
 
   async function lireCompte() {
@@ -48,6 +67,8 @@
   }
 
   async function apresConnexion() {
+    if (!A.uid) { try { A.uid = (await sb.auth.getSession()).data.session?.user?.id || null; } catch { /* rien */ } }
+    surveillerInactivite();   // dès qu'une session existe, y compris sur les écrans du code et de l'activation
     const c = await lireCompte();
     if (!c) return ecranBloque('Ce compte n\'a pas de profil dans Luqmân Campus. Contactez la direction.');
     if (!c.actif) return ecranBloque('Ce compte est désactivé. Contactez la direction.');
@@ -64,8 +85,9 @@
 
   function lancer() {
     $('#nav').hidden = false;
+    LCStock.ouvrir(A.compte ? A.compte.id : window.LC.modeTest ? 'test' : null); dispatchEvent(new Event('lc-compte'));
     if (A.compte) {
-      A.minutes = Number(A.compte.deconnexion_inactivite_min ?? 30);
+      A.minutes = Number(A.compte.deconnexion_inactivite_min ?? 30); noterActivite(true);
       for (let i = ONGLETS.length - 1; i >= 0; i--) { const k = ONGLETS[i][0]; if (!aRole(ROLES_ONGLET[k] || PERSONNEL)) ONGLETS.splice(i, 1); }
       if (!ONGLETS.some(o => o[0] === 'compte')) ONGLETS.push(['compte', 'Mon compte']);
       if (!ONGLETS.some(o => o[0] === S.tab)) S.tab = ONGLETS[0][0];
@@ -84,6 +106,7 @@
   }
 
   function ecranBloque(m) {
+    LCStock.ouvrir(null);
     vue(`<div class="carte"><h2>Accès impossible</h2>${info('err', m)}<button class="b sec" id="c-out">Se déconnecter</button></div>`);
     $('#c-out').onclick = () => deconnecter();
   }
@@ -105,10 +128,11 @@
       if (!email || !mdp) return dire('err', 'Adresse et mot de passe obligatoires.');
       try { localStorage.setItem('lc_auth_garder', $('#c-garder').checked ? '1' : '0'); } catch { /* rien */ }
       $('#c-ok').disabled = true;
-      const { error } = await sb.auth.signInWithPassword({ email, password: mdp });
+      const { data, error } = await sb.auth.signInWithPassword({ email, password: mdp });
       $('#c-ok').disabled = false;
+      if (error) { try { localStorage.removeItem('lc_auth_garder'); } catch { /* rien */ } }   // la case ne vaut que pour une connexion réussie
       if (error) return dire('err', /fetch|network/i.test(error.message) ? 'Pas de réseau : la connexion demande Internet.' : 'Adresse ou mot de passe incorrect.');
-      apresConnexion();
+      A.uid = (data && data.session && data.session.user.id) || null; noterActivite(true); apresConnexion();
     };
     $('#c-oubli').onclick = async () => {
       const email = $('#c-email').value.trim();
@@ -125,17 +149,28 @@
     return `<label for="${id}1">Nouveau mot de passe (12 caractères au moins, majuscules, minuscules et chiffres)</label><input id="${id}1" type="password" autocomplete="new-password">
       <label for="${id}2">Confirmez le mot de passe</label><input id="${id}2" type="password" autocomplete="new-password">`;
   }
+  // Le mot de passe actuel est vérifié à part (sans toucher à la session ouverte) : un poste laissé ouvert ne suffit pas pour le changer.
+  async function mdpActuelFaux() {
+    const actuel = $('#c-m0').value; if (!actuel) return 'Saisissez votre mot de passe actuel.';
+    const email = ((await sb.auth.getSession()).data.session || { user: {} }).user.email;
+    const essai = supabase.createClient(window.LC.url, window.LC.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'lc_verif' } });
+    const { error } = await essai.auth.signInWithPassword({ email, password: actuel });
+    if (error) return /fetch|network/i.test(error.message) ? 'Pas de réseau : réessayez plus tard.' : /rate|many/i.test(error.message) ? 'Trop d\'essais : attendez quelques minutes.' : 'Le mot de passe actuel est incorrect.';
+    try { await essai.auth.signOut({ scope: 'local' }); } catch { /* rien */ }
+    return null;
+  }
   async function enregistrerMdp(id) {
     const a = $('#' + id + '1').value, b = $('#' + id + '2').value;
     const r = reglesMdp(a); if (r) return r;
     if (a !== b) return 'Les deux mots de passe ne sont pas identiques.';
+    if (id === 'c-m') { const e = await mdpActuelFaux(); if (e) return e; }
     const { error } = await sb.auth.updateUser({ password: a });
     if (error) return /reauth|recent/i.test(error.message) ? 'Pour des raisons de sécurité, déconnectez-vous puis utilisez « Mot de passe oublié ».' : /weak|pwned|leaked/i.test(error.message) ? 'Ce mot de passe est trop courant : choisissez-en un autre.' : error.message;
     return null;
   }
   function ecranMotDePasse(type) {
     vue(`<div class="carte"><h2>${type === 'invite' ? 'Bienvenue sur Luqmân Campus' : 'Nouveau mot de passe'}</h2>
-      <p class="doux">${type === 'invite' ? 'Choisissez votre mot de passe pour activer votre compte.' : 'Choisissez un nouveau mot de passe.'}</p><div id="c-msg"></div>
+      <p class="doux">${type === 'invite' ? 'Choisissez votre mot de passe pour activer votre compte.' : 'Choisissez un nouveau mot de passe.'}${LIEN_AUTH.email ? ` Compte : <strong>${esc(LIEN_AUTH.email)}</strong>.` : ''}</p><div id="c-msg"></div>
       ${formMdp('c-n')}<div class="barre" style="margin-top:14px"><button class="b" id="c-ok">Enregistrer</button></div></div>`);
     $('#c-ok').onclick = async () => {
       $('#c-ok').disabled = true; const err = await enregistrerMdp('c-n'); $('#c-ok').disabled = false;
@@ -191,24 +226,42 @@
   }
 
   // ---------- Déconnexion ----------
+  // Les fenêtres ouvertes sur le même compte (dont l'écran projeté du conseil) partagent leur activité et se ferment ensemble.
+  const canal = 'BroadcastChannel' in window ? new BroadcastChannel('lc-session') : null;
+  if (canal) canal.onmessage = e => { const m = e.data || {}; if (!A.uid || m.uid !== A.uid || A.sortie) return;
+    if (m.t === 'actif') A.dernier = Math.max(A.dernier, Number(m.a) || 0);
+    if (m.t === 'sortie') { A.sortie = true; clearInterval(A.minuteur); LCStock.compte = A.uid; LCStock.vider(!!m.garder); location.replace(APPLI + (m.raison === 'inactif' ? '?inactif=1' : '')); } };
   async function deconnecter(raison) {
+    if (A.sortie) return; A.sortie = true;
     clearInterval(A.minuteur);
+    // Après inactivité, les saisies non envoyées restent sur l'appareil : elles partiront à la prochaine connexion de la même personne.
+    const garder = raison === 'inactif';
+    if (canal && A.uid) canal.postMessage({ t: 'sortie', uid: A.uid, raison, garder });
     try { await sb.auth.signOut({ scope: 'local' }); } catch { /* hors ligne : on efface quand même */ }
-    for (const st of [localStorage, sessionStorage]) {
-      try { Object.keys(st).filter(k => k.startsWith('lc_')).forEach(k => st.removeItem(k)); } catch { /* rien */ }
-    }
+    LCStock.compte = LCStock.compte || A.uid; LCStock.vider(garder);
     location.replace(APPLI + (raison === 'inactif' ? '?inactif=1' : ''));
   }
-  function surveillerInactivite() {
-    A.dernier = Date.now();
-    if (!A.ecoute) { A.ecoute = true; ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => addEventListener(ev, () => { A.dernier = Date.now(); }, { passive: true, capture: true })); }
+  // Dernière activité : gardée à côté de la session, pour compter aussi le temps où la page était fermée ou en veille.
+  const magasinSession = () => { try { return localStorage.getItem('lc_auth') ? localStorage : sessionStorage; } catch { return sessionStorage; } };
+  let note = 0;
+  function noterActivite(tout_de_suite) {
+    A.dernier = Date.now(); if (!tout_de_suite && A.dernier - note < 5000) return; note = A.dernier;
+    try { magasinSession().setItem('lc_activite', JSON.stringify({ uid: A.uid, a: A.dernier, min: A.minutes })); } catch { /* rien */ }
+    if (canal && A.uid) canal.postMessage({ t: 'actif', uid: A.uid, a: A.dernier });
+  }
+  function surveillerInactivite(auChargement) {
+    if (auChargement) {
+      try { const v = JSON.parse(magasinSession().getItem('lc_activite')); if (v && v.uid === A.uid) { A.dernier = Math.min(Number(v.a) || 0, Date.now()); A.minutes = Number(v.min ?? 30); } } catch { /* première ouverture */ }
+      if (A.verifier(Date.now())) return true;
+    }
+    if (!A.ecoute) { A.ecoute = true; ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => addEventListener(ev, () => { if (A.uid && !A.verifier(Date.now())) noterActivite(); }, { passive: true, capture: true })); }
     clearInterval(A.minuteur);
     A.minuteur = setInterval(() => A.verifier(Date.now()), 30000);
+    return false;
   }
   A.verifier = maintenant => {
-    if (!A.compte || !(A.minutes > 0)) return false;
+    if (!A.uid || A.sortie || !(A.minutes > 0)) return false;
     if (maintenant - A.dernier < A.minutes * 60000) return false;
-    if (fichesEnAttente() > 0) return false;   // des saisies hors ligne attendent le réseau : on ne les perd pas
     deconnecter('inactif'); return true;
   };
 
@@ -221,7 +274,7 @@
       <p><strong>${esc(c.prenom)} ${esc(c.nom)}</strong><br><span class="doux">${c.roles.map(r => esc(LIB_ROLE[r] || r)).join(' · ')}</span></p>
       <p>Double authentification : ${c.double_auth_ok ? '<strong>active</strong>' : 'non active'}${!c.double_auth_ok ? ' <button class="b sec" id="c-2fa">Activer</button>' : ''}</p>
       <p class="doux">Déconnexion automatique après ${A.minutes > 0 ? A.minutes + ' minutes sans activité' : '— (désactivée)'}.</p></div>
-      <div class="carte"><h3>Changer de mot de passe</h3><div id="c-msg"></div>${formMdp('c-m')}<div class="barre" style="margin-top:10px"><button class="b" id="c-mdp-ok">Enregistrer</button></div></div>
+      <div class="carte"><h3>Changer de mot de passe</h3><div id="c-msg"></div><label for="c-m0">Mot de passe actuel</label><input id="c-m0" type="password" autocomplete="current-password">${formMdp('c-m')}<div class="barre" style="margin-top:10px"><button class="b" id="c-mdp-ok">Enregistrer</button></div></div>
       <div class="carte"><h3>Se déconnecter</h3>
       ${attente ? info('err', `${attente} saisie(s) faite(s) hors ligne ne sont pas encore envoyées. Reconnectez-vous au réseau et attendez l'envoi : en vous déconnectant maintenant, elles seraient perdues.`) : '<p class="doux">Les données gardées sur cet appareil pour travailler hors ligne seront effacées.</p>'}
       <button class="b ${attente ? 'danger' : ''}" id="c-sortir2">${attente ? 'Se déconnecter quand même' : 'Se déconnecter'}</button></div>`;
@@ -229,7 +282,7 @@
   function liensCompte() {
     const e = $('#c-entrer2'); if (e) e.onclick = () => ecranConnexion();
     const d = $('#c-2fa'); if (d) d.onclick = () => ecranActivation(false);
-    const m = $('#c-mdp-ok'); if (m) m.onclick = async () => { const err = await enregistrerMdp('c-m'); $('#c-msg').innerHTML = err ? info('err', err) : info('ok', 'Mot de passe changé.'); };
+    const m = $('#c-mdp-ok'); if (m) m.onclick = async () => { const err = await enregistrerMdp('c-m'); $('#c-msg').innerHTML = err ? info('err', err) : info('ok', 'Mot de passe changé.'); if (!err) ['c-m0', 'c-m1', 'c-m2'].forEach(i => { $('#' + i).value = ''; }); };
     const s = $('#c-sortir2'); if (s) s.onclick = () => deconnecter();
     if (A.confirmerSortie && s) { s.scrollIntoView({ block: 'center' }); A.confirmerSortie = false; }
     S.message = null;

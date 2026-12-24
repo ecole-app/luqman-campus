@@ -142,7 +142,8 @@
         : estCpe() ? b('reactiver', 'Réactiver l’accès') : '<small class="doux">Le CPE ou la direction peut le réactiver.</small>'}</div>`;
     if (!r.autorite_parentale) return '';
     if (!r.email) return '<div><small class="doux">Ajoutez son adresse électronique pour lui créer un accès à l’espace familles.</small></div>';
-    return estCpe() ? `<div><button class="an-mini" data-r-inviter="${esc(r.responsable_id)}" data-nom="${esc(r.prenom + ' ' + r.nom)}">Créer l’accès parent</button></div>`
+    return estCpe() ? `<div><button class="an-mini" data-r-inviter="${esc(r.responsable_id)}" data-nom="${esc(r.prenom + ' ' + r.nom)}" data-email="${esc(r.email)}">${RS.confInvite && RS.confInvite.id === r.responsable_id ? 'Confirmer : créer l’accès' : 'Créer l’accès parent'}</button> ${RS.confInvite && RS.confInvite.id === r.responsable_id
+        ? `<small>Adresse : <b>${esc(r.email)}</b>. Ce parent verra : <b>${RS.confInvite.eleves.map(e => esc(e.nom + (e.classe ? ' (' + e.classe + ')' : ''))).join(', ')}</b>.</small>` : ''}</div>`
       : '<div><small class="doux">Accès à l’espace familles : à créer par le CPE ou la direction.</small></div>';
   }
   function vueResp() {
@@ -158,7 +159,7 @@
       <div class="an-grid">
         <label>Nom<input data-f="nom" maxlength="80" value="${esc(f.nom)}"></label><label>Prénom<input data-f="prenom" maxlength="80" value="${esc(f.prenom)}"></label>
         <label>Téléphone<input data-f="telephone" maxlength="30" value="${esc(f.telephone)}"></label><label>Autre téléphone<input data-f="telephone2" maxlength="30" value="${esc(f.telephone2)}"></label>
-        <label>Courriel<input data-f="email" maxlength="120" value="${esc(f.email)}"></label><label>Adresse<input data-f="adresse" maxlength="200" value="${esc(f.adresse)}"></label>
+        <label>Courriel<input data-f="email" maxlength="120" value="${esc(f.email)}">${(RS.liste.find(x => x.responsable_id === f.id) || {}).compte ? '<small class="doux">Changer cette adresse coupe l’accès parent actuel ; le CPE en crée ensuite un nouveau.</small>' : ''}</label><label>Adresse<input data-f="adresse" maxlength="200" value="${esc(f.adresse)}"></label>
         <label>Lien avec l'élève<select data-f="lien">${Object.entries(LIENS_RESP).map(([k, v]) => `<option value="${k}" ${f.lien === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       </div>
       <p><label><input type="checkbox" data-fc="principal" ${f.principal ? 'checked' : ''}> Responsable principal</label> <label><input type="checkbox" data-fc="autorite_parentale" ${f.autorite_parentale ? 'checked' : ''}> Autorité parentale</label> <label><input type="checkbox" data-fc="contact_urgence" ${f.contact_urgence ? 'checked' : ''}> Contact d'urgence</label></p>
@@ -195,7 +196,15 @@
       dire('err', /fetch|network/i.test(m) ? 'Pas de connexion : réessayez quand le réseau revient.' : m); return null;
     };
     document.querySelectorAll('[data-r-inviter]').forEach(b => b.onclick = async () => {
-      b.disabled = true; const r = await fonction({ action: 'inviter_parent', responsable_id: b.dataset.rInviter });
+      b.disabled = true;
+      // 1er clic : la base dit quels élèves ce parent verra ; 2e clic : le CPE confirme cette adresse et ces élèves.
+      if (!RS.confInvite || RS.confInvite.id !== b.dataset.rInviter) {
+        const i = await sb.rpc('infos_invitation_parent', { p_resp: b.dataset.rInviter, p_email: b.dataset.email });
+        if (i.error) { dire('err', erreurMsg(i.error)); return rech(); }
+        RS.confInvite = { id: b.dataset.rInviter, eleves: i.data.eleves || [] }; return refaire();
+      }
+      const eleves = RS.confInvite.eleves.map(e => e.id); RS.confInvite = null;
+      const r = await fonction({ action: 'inviter_parent', responsable_id: b.dataset.rInviter, email: b.dataset.email, eleves });
       if (r) { RS.lien = { titre: `Lien d’accès à l’espace familles pour ${b.dataset.nom}`, url: r.lien }; dire('ok', `Accès parent créé pour ${b.dataset.nom}.`); }
       await rech(); });
     document.querySelectorAll('[data-r-cpt]').forEach(b => b.onclick = async () => {

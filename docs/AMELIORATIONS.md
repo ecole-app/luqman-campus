@@ -28,6 +28,9 @@ Légende : **[A]** à faire d'abord (petit, utile) · **[B]** utile, plus gros �
 - **[C]** Les heures sont affichées dans le fuseau du navigateur : forcer l'heure de Paris partout.
 - **[C]** Test sur un vrai téléphone (iPhone et Android) : jamais fait, seulement des tests automatiques.
 
+- **[C]** Passer `html2pdf` de 0.10.3 à 0.14 (librairie qui fabrique les PDF des bulletins, versions récentes de jsPDF) et `puppeteer-core` à la version 26 (tests seulement), avec contrôle visuel des PDF.
+- **[B]** Politique de sécurité du contenu (CSP) : une protection de plus contre l'injection de code, à mettre avec le nouveau domaine.
+
 ## 5. Phase 2 (espace familles et élèves)
 - ~~Comptes parents et espace parents en lecture~~ (étape 15, 12-12-2026) : accueil, emploi du temps, cahier de textes, notes publiées, absences avec justification en ligne, carnet avec « vu », bulletins publiés, aperçu de la direction.
 - Restes de l'étape 15 : un parent qui a déjà un compte du personnel (adresse déjà utilisée) ne peut pas recevoir l'accès parent sur ce compte ; fichiers joints du cahier de textes non téléchargeables par les parents ; agenda de l'établissement (vacances, réunions) non montré aux familles ; prévenir d'une absence à venir ; thème et taille du texte (Préférences) non proposés aux parents ; badge du nombre de justifications en attente pour la vie scolaire ; comptes parents à couper automatiquement au départ de l'élève ; bulletin d'une période passée recalculé avec la classe actuelle si l'élève a changé de classe ; liens d'accès envoyés par courriel plutôt qu'affichés (quand la messagerie du collège sera branchée).
@@ -43,5 +46,5 @@ Légende : **[A]** à faire d'abord (petit, utile) · **[B]** utile, plus gros �
 ## 7. De ton côté (Ahmed)
 - Réglage « URL Configuration » de Supabase quand le nouveau domaine sera prêt ; premier test de connexion réel.
 - Protéger `main` sur GitHub et activer la double authentification du compte ; désactiver l'inscription ouverte de Supabase.
-- Passer avec le directeur les points 1 à 90 de `A-VALIDER-AVEC-LE-DIRECTEUR.md`.
-- Installer les migrations en attente quand le PC est connecté : `0029`, `0030`, puis `acces_libre.sql` en entier.
+- Passer avec le directeur les points 1 à 102 de `A-VALIDER-AVEC-LE-DIRECTEUR.md`.
+- Installer sur le projet de test quand le PC est connecté : `0037`, `0038`, puis `acces_libre.sql` en entier, puis redéployer `gerer-comptes` avec les secrets `LC_APP_URL` et `LC_ORIGINES`.

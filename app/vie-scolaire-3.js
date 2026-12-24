@@ -29,7 +29,7 @@
   window.LCVS.estCPE = cpe;
 
   // Export CSV : point-virgule, BOM pour Excel ; une cellule qui commence par = + - @ est neutralisée (pas de formule).
-  const q = v => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const q = window.LCCsv;
   function telecharger(nom, lignes) {
     const blob = new Blob(['﻿' + lignes.map(l => l.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom; a.click();

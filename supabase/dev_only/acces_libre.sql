@@ -103,14 +103,14 @@ grant select, insert, update, delete on public.photos_eleves to anon;
 grant select, insert, update, delete on public.salles, public.creneaux, public.edt_regles, public.edt_versions, public.edt_seances to anon;
 grant execute on function public.edt_donnees(uuid), public.controler_edt(uuid), public.enregistrer_edt(uuid, text, jsonb, jsonb),
   public.modifier_seance(uuid, uuid, uuid, boolean, boolean), public.publier_edt(uuid, date, date) to anon;
-grant execute on function public.edt_semaine_de(date), public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
+grant execute on function public.mes_droits_edt(), public.echanger_seances(uuid, uuid),
   public.reporter_cours(uuid, timestamptz, text), public.echanger_cours(uuid, uuid, text) to anon;
 
 -- ---- Étape 7 : espace pédagogique ----
 grant select, insert, update, delete on public.programmes_officiels, public.sequences, public.fiches, public.cahier_textes to anon;
 grant execute on function public.peut_editer_enseignement(uuid), public.peut_ecrire_cahier(uuid), public.programme_en_vigueur(text, text, integer),
   public.donnees_pedagogie(uuid), public.ecrire_cahier(uuid, text, text, date, uuid, jsonb), public.cahier_eleve(uuid, date, date),
-  public.soumettre_progression(uuid), public.valider_progression(uuid, text, text), public.copier_fiche(uuid, uuid), public.alertes_programmes() to anon;
+  public.soumettre_progression(uuid), public.valider_progression(uuid, text, text, jsonb), public.copier_fiche(uuid, uuid), public.alertes_programmes() to anon;
 
 -- ---- Étape 7 (compléments) : suivi vu / fait, fichiers des fiches, devoirs de la semaine, contrôle annuel des programmes ----
 grant select on public.suivi_cahier to anon;
@@ -130,7 +130,7 @@ grant execute on function public.exclure_de_cours(uuid, uuid, text), public.accu
 grant select, insert, update, delete on public.sous_matieres, public.appreciations_releve, public.parcours_eleves, public.engagements_eleves to anon;
 grant select, insert, delete on public.anciens_bulletins to anon;
 grant execute on function public.regler_calcul_enseignement(uuid, numeric, numeric), public.donnees_releve(uuid, uuid),
-  public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid), public.arrondir_moyenne(numeric), public.calcul_ens_fige(uuid, uuid), public.periode_figee(uuid, uuid), public.engagement_fige(uuid, uuid, date), public.cle_reference(uuid) to anon;
+  public.peut_engagement(uuid), public.voit_anciens_bulletins(uuid) to anon;
 
 -- ---- Étape 11 : agenda, absences de professeurs, remplacements, planning, accueil, services ----
 -- Sans connexion, « tout le monde est moi » : le planning et l'accueil montrent tous les cours. Les réglages personnels
@@ -169,6 +169,9 @@ grant select on public.justifications_familles to anon;
 grant execute on function public.mes_enfants(), public.famille_edt(uuid, date, date), public.famille_notes(uuid), public.famille_vie_scolaire(uuid),
   public.famille_carnet(uuid), public.famille_bulletins(uuid), public.famille_bulletin(uuid, uuid), public.famille_accueil(uuid),
   public.justifications_en_attente(), public.traiter_justifications(uuid[], boolean, text) to anon;
+
+-- ---- Audit de sécurité complet (0038) ----
+grant execute on function public.ine_des_eleves(), public.voit_regle_edt(text, uuid), public.fiche_diffusee(uuid, uuid), public.est_eleve_connecte(uuid) to anon;
 
 -- ---- Réglages lisibles et modifiables en mode test (couleurs des notes, mentions, en-tête des bulletins…) ----
 grant select, update on public.parametres to anon;

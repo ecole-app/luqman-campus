@@ -130,7 +130,7 @@
       const r = await sb.from('presences').select('statut,heure_evenement,minutes_retard,justifiee,justificatif_recu,motif,autorise_par,recupere_par,eleve_id,cours!inner(debut,enseignements(classe_id,matiere_id))')
         .neq('statut', 'present').gte('cours.debut', localISO($('#t-du').value)).lt('cours.debut', localISO(jourParis(new Date($('#t-au').value + 'T12:00:00').getTime() + 86400000)));
       if (r.error) { dire('err', r.error.message); return refaire(); }
-      const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const q = window.LCCsv;
       const lignes = [['Date', 'Heure du cours', 'Classe', 'Élève', 'Matière', 'Statut', 'Minutes de retard', 'Justifiée', 'Justificatif reçu', 'Motif', 'Autorisé par', 'Récupéré par']]
         .concat(r.data.sort((a, b) => a.cours.debut.localeCompare(b.cours.debut)).map(p => { const e = eleveParId(p.eleve_id) || { nom: '?', prenom: '' };
           return [jourFr(p.cours.debut), heure(p.cours.debut), nomClasse(p.cours.enseignements?.classe_id), nomEleve(e), nomMatiere(p.cours.enseignements?.matiere_id), LIBELLE[p.statut], p.minutes_retard ?? '', p.justifiee ? 'oui' : 'non', p.justificatif_recu ? 'oui' : 'non', p.motif, p.autorise_par, p.recupere_par]; }));
@@ -147,6 +147,8 @@
     if (i.error) dire('err', estReseau(i.error) ? 'Pas de connexion.' : i.error.message);
   }
   const ROLES = { auteur: 'Auteur', victime: 'Victime', temoin: 'Témoin' };
+  // Vie scolaire et direction (en mode test sans connexion : tout le monde).
+  const vsIci = () => { const c = window.__LCAuth && window.__LCAuth.compte; return !c || c.roles.some(r => ['gestionnaire', 'administrateur', 'direction', 'cpe', 'vie_scolaire'].includes(r)); };
   function vueIncidents() {
     const imp = W.nouveauxImpliques.map((x, i) => `<span class="tag">${esc(nomEleve(eleveParId(x.eleve_id)))} · ${ROLES[x.role]} <button class="lien" data-retirer="${i}">×</button></span>`).join('');
     const liste = W.incidents.map(inc => {
@@ -155,9 +157,9 @@
       return `<div class="carte" style="margin:10px 0 0"><div class="barre"><strong style="flex:1">${jourFr(inc.survenu_a)} ${heure(inc.survenu_a)}${inc.lieu ? ' · ' + esc(inc.lieu) : ''}</strong>
         <span class="tag ${inc.statut === 'traite' ? 'ok' : 'att'}">${inc.statut === 'traite' ? 'Traité' : 'Ouvert'}</span></div>
         <p>${esc(inc.description)}</p><p>${el.map(x => { const e = eleveParId(x.eleve_id); return e ? `<span class="tag">${esc(nomEleve(e))} · ${ROLES[x.role]}</span>` : ''; }).join('')}</p>
-        <div class="edit"><textarea data-suites="${inc.id}" placeholder="Suites données (appel aux familles, réunion…)" style="min-height:60px">${esc(inc.suites || '')}</textarea>
-          <button class="b sec" data-sauver="${inc.id}">Enregistrer</button><button class="b sec" data-statut-inc="${inc.id}">${inc.statut === 'traite' ? 'Rouvrir' : 'Marquer traité'}</button></div>
-        ${auteurs.length ? `<div class="edit"><span class="petit">Sanction (direction) :</span><select data-sanc-eleve="${inc.id}">${auteurs.map(x => opt(x.eleve_id, nomEleve(eleveParId(x.eleve_id) || { nom: '?', prenom: '' }))).join('')}</select>
+        ${!vsIci() ? (inc.suites ? `<p class="petit">Suites données : ${esc(inc.suites)}</p>` : '<p class="petit">Les suites et la clôture sont décidées par la vie scolaire.</p>') : `<div class="edit"><textarea data-suites="${inc.id}" placeholder="Suites données (appel aux familles, réunion…)" style="min-height:60px">${esc(inc.suites || '')}</textarea>
+          <button class="b sec" data-sauver="${inc.id}">Enregistrer</button><button class="b sec" data-statut-inc="${inc.id}">${inc.statut === 'traite' ? 'Rouvrir' : 'Marquer traité'}</button></div>`}
+        ${auteurs.length && vsIci() ? `<div class="edit"><span class="petit">Sanction (direction) :</span><select data-sanc-eleve="${inc.id}">${auteurs.map(x => opt(x.eleve_id, nomEleve(eleveParId(x.eleve_id) || { nom: '?', prenom: '' }))).join('')}</select>
           <select data-sanc-type="${inc.id}">${ECHELLE.map(x => opt(x, x)).join('')}</select><button class="b danger" data-sanctionner="${inc.id}">Prononcer</button></div>` : ''}</div>`;
     }).join('');
     return `${msg()}<div class="carte"><h2>Nouveau rapport d’incident</h2><div class="barre"><label class="petit">Quand <input type="datetime-local" id="i-quand" value="${maintenantLocal()}"></label><input id="i-lieu" placeholder="Lieu (cour, couloir…)"></div>

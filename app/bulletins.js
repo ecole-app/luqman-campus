@@ -108,16 +108,18 @@
 
   // ---------- File d'attente hors ligne des appréciations ----------
   const FILE_A = 'lc_file_appr';
-  const lireFile = () => { try { return JSON.parse(localStorage.getItem(FILE_A)) || []; } catch { return []; } };
-  const ecrireFile = f => { try { localStorage.setItem(FILE_A, JSON.stringify(f)); } catch { /* stockage indisponible */ } };
+  const lireFile = () => LCStock.file(FILE_A);   // seulement ses propres saisies
+  const ecrireFile = f => LCStock.ecrireFile(FILE_A, f);
   let envoi = false;
   async function envoyerFile() {
     if (envoi || !navigator.onLine || !lireFile().length) return; envoi = true;
     try {
+      if (!(await LCStock.peutEnvoyer())) return;
       for (const cle of [...new Set(lireFile().map(x => x.ens + '|' + x.per))]) {
         const lot = lireFile().filter(x => x.ens + '|' + x.per === cle); const [ens, p] = cle.split('|');
         const r = await sb.rpc('saisir_appreciations', { p_ens: ens, p_periode: p, p_lignes: lot.map(x => ({ eleve_id: x.eleve, texte: x.texte })) });
         if (r.error && estReseau(r.error)) break;
+        if (LCStock.refusConnexion(r.error)) { dire('err', 'Des saisies attendent sur cet appareil : reconnectez-vous pour les envoyer.'); continue; }
         ecrireFile(lireFile().filter(x => !lot.some(y => y.ens === x.ens && y.per === x.per && y.eleve === x.eleve && y.texte === x.texte)));
         dire(r.error ? 'err' : 'ok', r.error ? 'Des appréciations gardées sur l’appareil n’ont pas pu être envoyées : ' + r.error.message : `${lot.length} appréciation${lot.length > 1 ? 's' : ''} envoyée${lot.length > 1 ? 's' : ''} au retour du réseau.`);
       }

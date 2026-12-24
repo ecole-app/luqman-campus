@@ -78,9 +78,26 @@
 
 <script src="vendor/supabase-2.119.2.js"></script>
 <script src="config.js"></script>
+<script src="stockage.js?v=1"></script>
 <script>
 // Lien d'invitation ou de mot de passe oublié : on note son type avant que la librairie ne lise (et n'efface) l'adresse.
-const LIEN_AUTH = (() => { const h = new URLSearchParams(location.hash.slice(1)); return { type: h.get('type'), erreur: h.get('error_description') }; })();
+// Seuls les liens d'invitation et de nouveau mot de passe ouvrent une session. Si un autre compte est déjà ouvert sur cet appareil,
+// le lien est mis de côté et on demande d'abord (sinon un lien reçu pourrait changer de compte sans qu'on s'en aperçoive).
+const LIEN_AUTH = (() => {
+  // La librairie lit aussi les jetons placés après « ? » : aucun de nos liens n'en a, on les retire toujours.
+  const q = new URLSearchParams(location.search), intrus = ['access_token', 'refresh_token', 'provider_token', 'provider_refresh_token', 'expires_in', 'expires_at', 'token_type', 'type', 'code', 'token_hash', 'sb'].filter(k => q.has(k));
+  if (intrus.length) { intrus.forEach(k => q.delete(k)); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
+  const h = new URLSearchParams(location.hash.slice(1)), l = { type: h.get('type'), erreur: h.get('error_description'), attente: null, email: '' }, jeton = h.get('access_token');
+  if (!jeton) { l.type = null; return l; }
+  const oter = () => history.replaceState(null, '', location.pathname + location.search);
+  if (!['invite', 'recovery'].includes(l.type)) { l.type = null; l.erreur = 'lien non reconnu'; oter(); return l; }
+  let qui = {}; try { qui = JSON.parse(decodeURIComponent(escape(atob(jeton.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch { /* jeton illisible : le serveur tranchera */ }
+  l.email = String(qui.email || '');
+  let ouvert = null; for (const st of [sessionStorage, localStorage]) { try { ouvert = ouvert || JSON.parse(st.getItem('lc_auth')); } catch { /* rien */ } }
+  if (ouvert && ouvert.user && ouvert.user.id !== qui.sub) { l.attente = location.hash; l.type = null; oter(); return l; }
+  try { localStorage.removeItem('lc_auth_garder'); } catch { /* rien */ }   // « Rester connecté » d'une autre personne ne s'applique pas à ce lien
+  return l;
+})();
 // Session : gardée pour l'onglet seulement, sauf si « Rester connecté sur cet appareil » est coché (clés lc_*, vidées à la déconnexion).
 const STOCKAGE_SESSION = {
   getItem: k => { try { return sessionStorage.getItem(k) ?? localStorage.getItem(k); } catch { return null; } },
@@ -89,7 +106,7 @@ const STOCKAGE_SESSION = {
 };
 // Pas de nouvelles tentatives automatiques (8 s d'attente hors ligne) : une saisie qui échoue part dans la file hors ligne.
 const sb = supabase.createClient(window.LC.url, window.LC.key, {
-  auth: { persistSession: true, storage: STOCKAGE_SESSION, storageKey: 'lc_auth', autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+  auth: { persistSession: true, storage: STOCKAGE_SESSION, storageKey: 'lc_auth', autoRefreshToken: true, detectSessionInUrl: !!LIEN_AUTH.type, flowType: 'implicit' },
   db: { retry: false, timeout: 10000 } });
 if (window.LC.modeTest) document.getElementById('bandeau').hidden = false;
 if (window.self !== window.top) document.body.classList.add('cadre');
@@ -103,7 +120,7 @@ const ONGLETS = [['eleves', 'Élèves'], ['classes', 'Classes'], ['matieres', 'M
 async function charger() {
   const [c, e, m, n, a] = await Promise.all([
     sb.from('classes').select('id,niveau,nom').order('nom'),
-    sb.from('eleves').select('id,nom,prenom,date_naissance,ine,classe_id').is('deleted_at', null).order('nom').order('prenom'),
+    sb.from('eleves').select('id,nom,prenom,date_naissance,classe_id').is('deleted_at', null).order('nom').order('prenom'),
     sb.from('matieres').select('id,code,nom').order('nom'),
     sb.from('enseignements').select('id,classe_id,matiere_id,coefficient,heures_hebdo'),
     sb.from('annees_scolaires').select('id,libelle').eq('active', true).maybeSingle()
@@ -111,12 +128,16 @@ async function charger() {
   const erreur = [c, e, m, n, a].find(r => r.error);
   if (erreur) {
     // Hors ligne : on reprend la dernière copie gardée sur cet appareil (l'appel reste possible).
-    let copie = null; try { copie = JSON.parse(localStorage.getItem('lc_cache_base')); } catch { /* rien */ }
+    const copie = LCStock.lire('lc_cache_base');
     if (copie) { Object.assign(S, copie); S.horsLigne = true; return true; }
     $('#vue').innerHTML = `<div class="msg err">Impossible de lire la base : ${esc(erreur.error.message)}</div>`; return false;
   }
   S.classes = c.data; S.eleves = e.data; S.matieres = m.data; S.ens = n.data; S.annee = a.data;
-  try { localStorage.setItem('lc_cache_base', JSON.stringify({ classes: S.classes, eleves: S.eleves, matieres: S.matieres, ens: S.ens, annee: S.annee })); } catch { /* stockage indisponible */ }
+  LCStock.ecrire('lc_cache_base', { classes: S.classes, eleves: S.eleves.map(({ ine, ...x }) => x), matieres: S.matieres, ens: S.ens, annee: S.annee });
+  // INE : lu à part, seulement par la vie scolaire et la direction, jamais gardé dans la copie hors ligne.
+  const moi = window.__LCAuth && window.__LCAuth.compte;
+  if (moi && !moi.roles.some(r => ['gestionnaire', 'administrateur', 'direction', 'cpe', 'vie_scolaire'].includes(r))) return true;
+  const ine = await sb.rpc('ine_des_eleves'); if (!ine.error) { const m = new Map((ine.data || []).map(x => [x.id, x.ine])); S.eleves.forEach(e => { e.ine = m.get(e.id) || null; }); }
   return true;
 }
 const nomClasse = id => (S.classes.find(c => c.id === id) || {}).nom || '—';
@@ -323,8 +344,12 @@ function vueExport() {
     <button class="b" id="xGo">Télécharger les élèves (${S.eleves.length})</button></div>`;
 }
 function liensExport() {
-  $('#xGo').onclick = () => {
-    const cel = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  $('#xGo').onclick = async () => {
+    // L'INE est relu au moment de l'export : jamais de fichier avec une colonne vide sans le dire.
+    const r = await sb.rpc('ine_des_eleves');
+    if (r.error) { dire('err', 'Export impossible : la lecture des INE a échoué (connexion ?). Réessayez.'); return dessiner(); }
+    const ines = new Map((r.data || []).map(x => [x.id, x.ine])); S.eleves.forEach(e => { e.ine = ines.get(e.id) || null; });
+    const cel = v => { v = window.LCCellule(v); return /[;"\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const csv = ['nom;prenom;naissance;ine;classe', ...S.eleves.map(e => [e.nom, e.prenom, e.date_naissance, e.ine || '', nomClasse(e.classe_id)].map(cel).join(';'))].join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
     a.download = 'eleves.csv'; a.click(); URL.revokeObjectURL(a.href);
@@ -341,24 +366,24 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>
-<script src="vie-scolaire.js?v=6"></script>
-<script src="vie-scolaire-2.js?v=6"></script>
-<script src="vie-scolaire-3.js?v=2"></script>
-<script src="notes.js?v=9"></script>
+<script src="vie-scolaire.js?v=7"></script>
+<script src="vie-scolaire-2.js?v=7"></script>
+<script src="vie-scolaire-3.js?v=3"></script>
+<script src="notes.js?v=10"></script>
 <script src="appr-textes.js"></script>
 <script src="../correcteur/regles.js"></script>
 <script src="../correcteur/correcteur.js"></script>
-<script src="bulletins.js?v=9"></script>
-<script src="notes-bulletins.js?v=1"></script>
-<script src="conseil.js?v=2"></script>
+<script src="bulletins.js?v=10"></script>
+<script src="notes-bulletins.js?v=2"></script>
+<script src="conseil.js?v=3"></script>
 <script src="edt.js?v=3"></script>
-<script src="pedagogie.js?v=3"></script>
-<script src="accueil.js?v=5"></script>
+<script src="pedagogie.js?v=4"></script>
+<script src="accueil.js?v=6"></script>
 <script src="pedagogie-2.js?v=1"></script>
 <script src="suivi-eleves.js?v=1"></script>
 <script src="fiches-parents.js"></script>
-<script src="annuaires.js?v=2"></script>
-<script src="familles.js"></script>
-<script src="connexion.js?v=3"></script>
+<script src="annuaires.js?v=3"></script>
+<script src="familles.js?v=1"></script>
+<script src="connexion.js?v=4"></script>
 </body>
 </html>

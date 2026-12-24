@@ -75,15 +75,15 @@
   };
 
   // ---------- Copie locale pour ouvrir l'onglet sans réseau ----------
-  const lireCache = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-  const ecrireCache = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } };
+  const lireCache = k => LCStock.lire(k);
+  const ecrireCache = (k, v) => LCStock.ecrire(k, v);
   const CLE_BASE = 'lc_nb_base';
   const cleEvals = () => `lc_nb_ev_${N.ensId}_${N.periodeId || 'annee'}`;
 
   // ---------- Notes hors ligne : file d'attente gardée sur l'appareil ----------
   const FILE_N = 'lc_file_notes';
-  const lireFile = () => { try { return JSON.parse(localStorage.getItem(FILE_N)) || []; } catch { return []; } };
-  const ecrireFile = f => { try { localStorage.setItem(FILE_N, JSON.stringify(f)); } catch { /* stockage indisponible */ } };
+  const lireFile = () => LCStock.file(FILE_N);   // seulement ses propres saisies
+  const ecrireFile = f => LCStock.ecrireFile(FILE_N, f);
   function mettreEnFile(ev, eleve, ligne) {
     const f = lireFile().filter(x => !(x.ev === ev && x.eleve === eleve)); f.push({ ev, eleve, ligne }); ecrireFile(f); majFile();
   }
@@ -96,11 +96,13 @@
     if (envoiEnCours || !navigator.onLine || !lireFile().length) return;
     envoiEnCours = true;
     try {
+      if (!(await LCStock.peutEnvoyer())) return;
       const evals = [...new Set(lireFile().map(x => x.ev))];
       for (const ev of evals) {
         const lot = lireFile().filter(x => x.ev === ev);
         const r = await sb.rpc('saisir_notes', { p_eval: ev, p_lignes: lot.map(x => ({ eleve_id: x.eleve, ...x.ligne })) });
         if (r.error && estReseau(r.error)) break;
+        if (LCStock.refusConnexion(r.error)) { dire('err', 'Des saisies attendent sur cet appareil : reconnectez-vous pour les envoyer.'); continue; }
         ecrireFile(lireFile().filter(x => !lot.includes(x) && !lot.some(y => y.ev === x.ev && y.eleve === x.eleve && JSON.stringify(y.ligne) === JSON.stringify(x.ligne))));
         if (r.error) dire('err', 'Des notes gardées sur l’appareil n’ont pas pu être envoyées : ' + r.error.message);
         else { dire('ok', `${lot.length} note${lot.length > 1 ? 's' : ''} envoyée${lot.length > 1 ? 's' : ''} au retour du réseau.`); N.pret && N.evalId === ev && N.vue !== 'releve' && chargerEvals().then(refaire).catch(() => {}); }
@@ -109,7 +111,7 @@
   }
   window.addEventListener('online', () => { envoyerFile(); });
   setInterval(() => { if (lireFile().length) envoyerFile(); }, 20000);
-  setTimeout(envoyerFile, 3000);
+  setTimeout(envoyerFile, 3000); window.addEventListener('lc-compte', () => setTimeout(envoyerFile, 500));
 
   // Pastille colorée : le chiffre est toujours écrit (la couleur n'est jamais seule à porter le sens).
   function pastille(note20, texte, ctx) {
@@ -491,7 +493,7 @@
     liensSelecteurs(chargerNotes, false); lienFiche();
     $('#r-csv').onclick = () => {
       const ens = ensDeClasse(), mm = new Map(N.moyM.map(x => [x.eleve_id + x.enseignement_id, x])), gg = new Map(N.moyG.map(x => [x.eleve_id, x]));
-      const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', f = v => v == null ? '' : String(v).replace('.', ',');
+      const q = window.LCCsv, f = v => v == null ? '' : String(v).replace('.', ',');
       const lignes = [['Élève', ...ens.map(x => nomMatiere(x.matiere_id)), 'Moyenne générale', 'Rang'],
         ...elevesClasse().map(e => [nomEleve(e), ...ens.map(x => f((mm.get(e.id + x.id) || {}).moyenne)), f((gg.get(e.id) || {}).moyenne), (gg.get(e.id) || {}).rang ?? ''])];
       const blob = new Blob(['﻿' + lignes.map(l => l.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
